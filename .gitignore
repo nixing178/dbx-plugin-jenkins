@@ -12,8 +12,7 @@
 
 # 内部开发档案（设计计划与决策记录，不随源码公开）
 /PLAN.md
-/docs/plan-*.md
-/docs/publish-runbook.md
+/docs/
 /.store-pr/
 
 # 临时调试探针（验证完即删，不进公开仓库）
