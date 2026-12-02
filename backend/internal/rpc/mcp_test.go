@@ -158,6 +158,25 @@ func TestMCPToolsWritable(t *testing.T) {
 	}
 }
 
+func TestMCPToolSchemasDeclareHostConnection(t *testing.T) {
+	result := handleMCP(t, NewService(), "mcp/tools", map[string]any{})
+	list := decodeResult[mcpToolList](t, result)
+	for _, tool := range list.Tools {
+		properties, _ := tool.InputSchema["properties"].(map[string]any)
+		connection, _ := properties["connectionId"].(map[string]any)
+		if connection["type"] != "string" {
+			t.Errorf("tool %q connectionId schema = %v, want a host-bound string", tool.Name, connection)
+		}
+		if tool.Name == "trigger_build" {
+			params, _ := properties["params"].(map[string]any)
+			paramProperties, ok := params["properties"].(map[string]any)
+			if _, hasConnection := paramProperties["connectionId"]; !ok || hasConnection {
+				t.Errorf("trigger_build params properties = %v, want an object without a host connection property", paramProperties)
+			}
+		}
+	}
+}
+
 func TestMCPCallListJobs(t *testing.T) {
 	server := fakeJenkinsMCP(t)
 	defer server.Close()
