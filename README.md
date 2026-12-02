@@ -359,6 +359,7 @@ manifest 里 `mcp.external_tools: true` 并逐工具声明 `access` 后，上述
 约束与保证：
 
 - `access` 是宿主的权威声明，会覆盖 sidecar 的 `readOnlyHint` / `destructiveHint`；**未在 `tools` 里声明的工具对外永不暴露**；
+- 所有 Jenkins 工具都绑定到 DBX 保存的连接：宿主注入 `connectionId`，并按该连接的 MCP 权限判断工具是否可用；无需为了单条连接的写权限放宽全局默认权限；
 - 只读连接仍然二次拦截：外部即使授权了 `write`/`full`，后端也会拒绝触发、停止、取消；
 - 外部调用时连接未必在 DBX 打开，因此 `mcp/tools` 也接受 `lifecycle` 载荷（与 `mcp/call` 一致），密钥仍由宿主解析后下发；
 - 宿主做工具发现时可能连上下文都不给（`connectionId` 与 `lifecycle` 皆空，0.13.0 会显示「工具发现失败」），
