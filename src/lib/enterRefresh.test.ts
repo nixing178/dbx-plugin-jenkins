@@ -13,6 +13,11 @@ describe("resolveEnterActions", () => {
     expect(resolveEnterActions("nodes", state)).toEqual(["nodes"]);
   });
 
+  it("正在执行页只刷执行器列表", () => {
+    const state = { hasViews: true, hasSelection: true };
+    expect(resolveEnterActions("running", state)).toEqual(["executors"]);
+  });
+
   it("任务页首次进入要先拉视图列表、再拉任务", () => {
     expect(resolveEnterActions("jobs", { hasViews: false, hasSelection: false })).toEqual([
       "views",

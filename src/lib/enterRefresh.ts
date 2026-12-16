@@ -1,5 +1,5 @@
 /** 应用内的页面标识（构建详情与阶段视图依赖选中任务，不参与进入刷新）。 */
-export type AppView = "overview" | "jobs" | "build" | "stages" | "queue" | "nodes";
+export type AppView = "overview" | "jobs" | "build" | "stages" | "queue" | "nodes" | "running";
 
 /** 进入页面时需要补刷的数据源。 */
 export type EnterRefreshAction =
@@ -34,6 +34,7 @@ export function resolveEnterActions(
   state: EnterRefreshState,
 ): EnterRefreshAction[] {
   if (view === "overview") return ["overview", "executors"];
+  if (view === "running") return ["executors"];
   if (view === "queue") return ["queue"];
   if (view === "nodes") return ["nodes"];
   if (view !== "jobs") return [];
