@@ -6,6 +6,7 @@ import {
   executorProgress,
   executorState,
   executorSummary,
+  isExecutorRunning,
 } from "./executors";
 
 function executor(overrides: Partial<ExecutorInfo> = {}): ExecutorInfo {
@@ -52,10 +53,50 @@ describe("executorState", () => {
     ).toBe("building");
   });
 
-  it("构建已结束但执行器还没释放", () => {
+  it("构建已结束（result 已落定）但执行器还没释放", () => {
     expect(
-      executorState(executor({ idle: false, building: false, buildNumber: 12, jobName: "demo" })),
+      executorState(
+        executor({
+          idle: false,
+          building: false,
+          buildNumber: 12,
+          jobName: "demo",
+          result: "SUCCESS",
+        }),
+      ),
     ).toBe("settling");
+  });
+
+  it("刚启动：已挂任务但 building 尚未置位、result 为空，不算收尾中", () => {
+    const row = executor({ idle: false, building: false, buildNumber: 12, jobName: "demo" });
+    expect(executorState(row)).toBe("building");
+  });
+});
+
+describe("isExecutorRunning", () => {
+  it("building 为真即运行中", () => {
+    expect(isExecutorRunning(executor({ idle: false, building: true }))).toBe(true);
+  });
+
+  it("刚启动：building 未置位但 result 为空、已挂构建号，视为运行中", () => {
+    expect(
+      isExecutorRunning(executor({ idle: false, building: false, buildNumber: 12, jobName: "demo" })),
+    ).toBe(true);
+  });
+
+  it("result 已落定（含失败/中止）不算运行中", () => {
+    for (const result of ["SUCCESS", "FAILURE", "ABORTED"]) {
+      expect(
+        isExecutorRunning(
+          executor({ idle: false, building: false, buildNumber: 12, jobName: "demo", result }),
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("空闲与等待启动不算运行中", () => {
+    expect(isExecutorRunning(executor({ idle: true }))).toBe(false);
+    expect(isExecutorRunning(executor({ idle: false, pending: true }))).toBe(false);
   });
 });
 
@@ -106,6 +147,29 @@ describe("executorProgress", () => {
   it("空闲或等待启动时没有进度", () => {
     expect(executorProgress(executor({ idle: true }))).toBeNull();
     expect(executorProgress(executor({ idle: false, pending: true }))).toBeNull();
+  });
+
+  it("刚启动（building 未置位、result 为空）也按估算推进，不再显示空进度", () => {
+    const progress = executorProgress(
+      executor({ idle: false, building: false, buildNumber: 12, jobName: "demo", duration: 4500, estimatedDuration: 10000 }),
+    );
+    expect(progress?.percent).toBe(45);
+  });
+
+  it("收尾中（result 已落定）没有进度", () => {
+    expect(
+      executorProgress(
+        executor({
+          idle: false,
+          building: false,
+          buildNumber: 12,
+          jobName: "demo",
+          result: "SUCCESS",
+          duration: 4500,
+          estimatedDuration: 10000,
+        }),
+      ),
+    ).toBeNull();
   });
 });
 

@@ -14,6 +14,20 @@ export function executorNodeLabel(name: string, builtInLabel: string): string {
 }
 
 /**
+ * 是否在真正运行：不能只看 `building`。
+ *
+ * Jenkins 在构建刚启动的窗口里，`currentExecutable` 已挂上任务与构建号，
+ * 但 `building` 还没置位、`result` 也为空。若把这种瞬态当成「已结束」，
+ * 状态会误显示「收尾中」、进度变「—」——正是刚启动最容易被误判的情形。
+ * 因此：building 为真即运行；否则只要有构建号/任务名且 result 未落定，
+ * 仍按运行中处理。result 一旦有值（成功/失败/中止）才算真的结束。
+ */
+export function isExecutorRunning(row: ExecutorInfo): boolean {
+  if (row.building) return true;
+  return !row.result && (row.buildNumber > 0 || row.jobName !== "");
+}
+
+/**
  * 执行器状态。
  *
  * `settling` 是构建已结束但执行器还没释放的瞬间：Jenkins 会短暂保留
@@ -22,7 +36,7 @@ export function executorNodeLabel(name: string, builtInLabel: string): string {
 export function executorState(row: ExecutorInfo): ExecutorState {
   if (row.idle) return "idle";
   if (row.pending) return "pending";
-  if (row.building) return "building";
+  if (isExecutorRunning(row)) return "building";
   if (row.buildNumber > 0 || row.jobName !== "") return "settling";
   return "pending";
 }
@@ -42,7 +56,7 @@ export function executorSummary(rows: ExecutorInfo[]): { busy: number; total: nu
  */
 export function executorProgress(row: ExecutorInfo): BuildProgress | null {
   return buildProgress({
-    building: row.building,
+    building: isExecutorRunning(row),
     duration: row.duration,
     estimatedDuration: row.estimatedDuration,
   });
