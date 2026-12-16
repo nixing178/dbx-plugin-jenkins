@@ -13,6 +13,7 @@ import NodesView from "./components/NodesView.vue";
 import OverviewView from "./components/OverviewView.vue";
 import ParamDialog from "./components/ParamDialog.vue";
 import QueueView from "./components/QueueView.vue";
+import RunningView from "./components/RunningView.vue";
 import StageView from "./components/StageView.vue";
 import ToastHost from "./components/ToastHost.vue";
 import ViewEditor from "./components/ViewEditor.vue";
@@ -51,6 +52,7 @@ import {
   type NavDirection,
 } from "./lib/mouseNav";
 import { createNavStack, type NavEntry } from "./lib/navStack";
+import { runningJobs } from "./lib/running";
 import { diffBuildRows, type RefreshUi } from "./lib/refreshStatus";
 import { createToastQueue, type ToastItem, type ToastTone } from "./lib/toast";
 import {
@@ -59,6 +61,7 @@ import {
   OVERVIEW_IDLE_REFRESH_INTERVAL_MS,
   POLL_TIMEOUT_MS,
   QUEUE_AUTO_REFRESH_INTERVAL_MS,
+  RUNNING_AUTO_REFRESH_INTERVAL_MS,
   STAGE_AUTO_REFRESH_INTERVAL_MS,
   createAutoRefresher,
   createPendingBuild,
@@ -130,8 +133,10 @@ const buildReturnView = ref<"jobs" | "stages">("jobs");
 const overview = ref<Overview | null>(null);
 const queueItems = ref<QueueItem[]>([]);
 const nodes = ref<NodeInfo[]>([]);
-/** 概览页的执行器槽位明细。 */
+/** 概览页的执行器槽位明细，也是「正在执行」页的数据源。 */
 const executors = ref<ExecutorInfo[]>([]);
+/** 正在执行页：被占用的执行器槽位（含 pending / settling），保持后端顺序。 */
+const runningRows = computed(() => runningJobs(executors.value));
 
 /**
  * 页面导航历史：鼠标侧键、宿主的前进后退、页面内「返回」共用这一条路径。
@@ -283,6 +288,7 @@ type AutoRefreshMode =
   | "stages"
   | "build"
   | "queue"
+  | "running"
   | "overview"
   | "overviewIdle";
 
@@ -292,6 +298,7 @@ const autoRefreshMode = computed<AutoRefreshMode | null>(() => {
     return "build";
   }
   if (view.value === "queue") return "queue";
+  if (view.value === "running") return "running";
   // 概览页常驻：执行器被占用或队列非空走 5s 活跃档，否则 30s 低频兜底，
   // 这样外部触发的构建、排队项进出、节点上下线都能自己冒出来。
   if (view.value === "overview") {
@@ -676,7 +683,12 @@ async function applyEntry(entry: NavEntry): Promise<void> {
   try {
     if (entry.activeView !== activeView.value) activeView.value = entry.activeView;
 
-    if (entry.view === "overview" || entry.view === "queue" || entry.view === "nodes") {
+    if (
+      entry.view === "overview" ||
+      entry.view === "queue" ||
+      entry.view === "nodes" ||
+      entry.view === "running"
+    ) {
       view.value = entry.view;
       await refreshOnEnter();
       return;
@@ -784,7 +796,9 @@ function handlePopState(): void {
 }
 
 /** 侧栏导航：切页后按当前页补刷一次。 */
-async function switchView(next: "overview" | "jobs" | "queue" | "nodes"): Promise<void> {
+async function switchView(
+  next: "overview" | "jobs" | "queue" | "nodes" | "running",
+): Promise<void> {
   view.value = next;
   recordNav(navEntry({ view: next }));
   await refreshOnEnter();
@@ -1044,6 +1058,15 @@ async function pollQueue(): Promise<void> {
   queueItems.value = result.items;
 }
 
+/** 静默刷新「正在执行」：只拉执行器槽位，与概览页共用数据源。 */
+async function pollRunning(): Promise<void> {
+  if (view.value !== "running" || pageHidden()) return;
+  const token = executorsToken;
+  const result = await jenkinsApi.executors(POLL_TIMEOUT_MS);
+  if (view.value !== "running" || token !== executorsToken) return;
+  executors.value = result.executors;
+}
+
 /**
  * 静默刷新概览：聚合数字与执行器明细并行拉，一轮里两侧一起收敛。
  * 一个接口挂掉不丢另一份数据，但仍抛出失败交给轮询护栏计数。
@@ -1078,6 +1101,7 @@ const AUTO_REFRESH_TASKS: Record<AutoRefreshMode, () => Promise<void>> = {
   build: pollBuildDetail,
   stages: pollStages,
   queue: pollQueue,
+  running: pollRunning,
   overview: pollOverview,
   overviewIdle: pollOverview,
 };
@@ -1087,6 +1111,7 @@ const AUTO_REFRESH_INTERVALS: Record<AutoRefreshMode, number> = {
   build: AUTO_REFRESH_INTERVAL_MS,
   stages: STAGE_AUTO_REFRESH_INTERVAL_MS,
   queue: QUEUE_AUTO_REFRESH_INTERVAL_MS,
+  running: RUNNING_AUTO_REFRESH_INTERVAL_MS,
   overview: OVERVIEW_AUTO_REFRESH_INTERVAL_MS,
   overviewIdle: OVERVIEW_IDLE_REFRESH_INTERVAL_MS,
 };
@@ -1816,6 +1841,8 @@ async function refreshCurrent(): Promise<void> {
       await refreshOverview();
     } else if (view.value === "queue") {
       await loadQueue();
+    } else if (view.value === "running") {
+      await loadExecutors();
     } else if (view.value === "nodes") {
       await loadNodes();
     } else {
@@ -1975,6 +2002,19 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="nav-item"
+          :class="{ active: view === 'running' }"
+          @click="switchView('running')"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.3" />
+            <path d="M8 4.5V8l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <span>{{ t("running") }}</span>
+          <span v-if="runningRows.length" class="nav-count">{{ runningRows.length }}</span>
+        </button>
+        <button
+          type="button"
+          class="nav-item"
           :class="{ active: view === 'queue' }"
           @click="switchView('queue')"
         >
@@ -2026,6 +2066,15 @@ onBeforeUnmount(() => {
           :locale="locale"
           :refresh="refreshUi"
           @cancel="cancelQueueItem"
+          @refresh="refreshCurrent"
+        />
+
+        <RunningView
+          v-else-if="view === 'running'"
+          :rows="runningRows"
+          :loading="loadingExecutors"
+          :refresh="refreshUi"
+          @open="openExecutorJob"
           @refresh="refreshCurrent"
         />
 
@@ -2386,6 +2435,19 @@ onBeforeUnmount(() => {
   border-radius: 4px;
   background: var(--panel-soft);
   color: var(--muted);
+}
+
+.nav-count {
+  margin-left: auto;
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
 .workspace {
