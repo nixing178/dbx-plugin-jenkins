@@ -15,6 +15,9 @@ export const STAGE_AUTO_REFRESH_INTERVAL_MS = 5000;
 /** 队列轮询间隔：排队项进出比构建状态慢，5s 足够且不压 Jenkins。 */
 export const QUEUE_AUTO_REFRESH_INTERVAL_MS = 5000;
 
+/** 正在执行页轮询间隔：构建状态与进度需要较及时地推进，5s 一轮。 */
+export const RUNNING_AUTO_REFRESH_INTERVAL_MS = 5000;
+
 /** 概览页活跃档：有执行器被占用或队列有排队项时，5s 一轮。 */
 export const OVERVIEW_AUTO_REFRESH_INTERVAL_MS = 5000;
 
