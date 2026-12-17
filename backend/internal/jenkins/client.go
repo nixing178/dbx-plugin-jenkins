@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	userAgent   = "dbx-jenkins-plugin/0.14.0"
+	userAgent   = "dbx-jenkins-plugin/0.14.1"
 	maxJSONBody = 8 << 20
 )
 
