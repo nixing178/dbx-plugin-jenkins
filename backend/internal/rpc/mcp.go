@@ -346,7 +346,7 @@ func mcpTools(readOnly bool) []MCPTool {
 		{
 			Name:        "list_jobs",
 			Description: "List Jenkins jobs in a view or folder. Folders have isFolder=true. Folder takes precedence over view.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: connectionToolSchema(map[string]any{
 				"folder": stringSchema("Folder full name, e.g. team/api. Omit for the root."),
 				"view":   stringSchema("Jenkins view name, e.g. Builds. Ignored when folder is set."),
 				"filter": stringSchema("Case-insensitive substring filter on job name."),
@@ -357,7 +357,7 @@ func mcpTools(readOnly bool) []MCPTool {
 		{
 			Name:        "get_job",
 			Description: "Get one Jenkins job, including its parameter definitions and last build.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: connectionToolSchema(map[string]any{
 				"job": stringSchema("Job full name, e.g. team/demo."),
 			}, "job"),
 			Annotations: read,
@@ -365,7 +365,7 @@ func mcpTools(readOnly bool) []MCPTool {
 		{
 			Name:        "list_builds",
 			Description: "List recent builds of a Jenkins job, newest first.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: connectionToolSchema(map[string]any{
 				"job":   stringSchema("Job full name, e.g. team/demo."),
 				"limit": numberSchema("Maximum number of builds (default 20, max 100)."),
 			}, "job"),
@@ -374,7 +374,7 @@ func mcpTools(readOnly bool) []MCPTool {
 		{
 			Name:        "get_build",
 			Description: "Get one build: result, duration, causes, parameters, change set and artifacts.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: connectionToolSchema(map[string]any{
 				"job":    stringSchema("Job full name, e.g. team/demo."),
 				"number": numberSchema("Build number."),
 			}, "job", "number"),
@@ -383,7 +383,7 @@ func mcpTools(readOnly bool) []MCPTool {
 		{
 			Name:        "get_console_log",
 			Description: "Read one chunk of a build console log. Use nextStart from the metadata block to continue.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: connectionToolSchema(map[string]any{
 				"job":    stringSchema("Job full name, e.g. team/demo."),
 				"number": numberSchema("Build number."),
 				"start":  numberSchema("Byte offset to start from (default 0)."),
@@ -393,13 +393,13 @@ func mcpTools(readOnly bool) []MCPTool {
 		{
 			Name:        "list_queue",
 			Description: "List queued builds with their blocking reasons.",
-			InputSchema: objectSchema(map[string]any{}),
+			InputSchema: connectionToolSchema(map[string]any{}),
 			Annotations: read,
 		},
 		{
 			Name:        "list_nodes",
 			Description: "List Jenkins nodes with online status, executors and labels.",
-			InputSchema: objectSchema(map[string]any{}),
+			InputSchema: connectionToolSchema(map[string]any{}),
 			Annotations: read,
 		},
 	}
@@ -412,7 +412,7 @@ func mcpTools(readOnly bool) []MCPTool {
 		MCPTool{
 			Name:        "trigger_build",
 			Description: "Trigger a Jenkins build, optionally with parameters. Requires user confirmation in the host.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: connectionToolSchema(map[string]any{
 				"job":    stringSchema("Job full name, e.g. team/demo."),
 				"params": objectSchema(map[string]any{}),
 			}, "job"),
@@ -425,7 +425,7 @@ func mcpTools(readOnly bool) []MCPTool {
 		MCPTool{
 			Name:        "stop_build",
 			Description: "Stop a running Jenkins build. Requires user confirmation in the host.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: connectionToolSchema(map[string]any{
 				"job":    stringSchema("Job full name, e.g. team/demo."),
 				"number": numberSchema("Build number."),
 			}, "job", "number"),
@@ -438,7 +438,7 @@ func mcpTools(readOnly bool) []MCPTool {
 		MCPTool{
 			Name:        "cancel_queue_item",
 			Description: "Cancel a queued Jenkins build. Requires user confirmation in the host.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: connectionToolSchema(map[string]any{
 				"id": numberSchema("Queue item id."),
 			}, "id"),
 			Annotations: map[string]any{
@@ -448,6 +448,11 @@ func mcpTools(readOnly bool) []MCPTool {
 			},
 		},
 	)
+}
+
+func connectionToolSchema(properties map[string]any, required ...string) map[string]any {
+	properties["connectionId"] = stringSchema("DBX connection ID supplied by the host.")
+	return objectSchema(properties, required...)
 }
 
 func objectSchema(properties map[string]any, required ...string) map[string]any {
