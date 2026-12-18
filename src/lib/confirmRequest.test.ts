@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createCancelRequest,
   createStopRequest,
+  createUnfavoriteRequest,
   isStopTarget,
 } from "./confirmRequest";
 
@@ -68,6 +69,22 @@ describe("createCancelRequest", () => {
     expect(createCancelRequest(Number.NaN)).toBeNull();
     expect(createCancelRequest(null)).toBeNull();
     expect(createCancelRequest(undefined)).toBeNull();
+  });
+});
+
+describe("createUnfavoriteRequest", () => {
+  it("captures and trims the job full name", () => {
+    expect(createUnfavoriteRequest("  folder/app  ")).toEqual({
+      kind: "unfavorite",
+      fullName: "folder/app",
+    });
+  });
+
+  it("rejects a missing full name", () => {
+    expect(createUnfavoriteRequest("")).toBeNull();
+    expect(createUnfavoriteRequest("   ")).toBeNull();
+    expect(createUnfavoriteRequest(null)).toBeNull();
+    expect(createUnfavoriteRequest(undefined)).toBeNull();
   });
 });
 

@@ -129,6 +129,7 @@ const Harness = {
           batchMode: true,
           batchSelected: selected.value,
           batchOutsideCount: 1,
+          favoriteNames: new Set<string>(),
           onToggleBatchJob: toggleBatchJob,
           onSelectAllVisible: () => {
             selected.value = jobs.value.map((job) => job.fullName);

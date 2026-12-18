@@ -21,6 +21,8 @@ const props = defineProps<{
   batchSelected: string[];
   /** 已选任务里有多少不在当前列表（跨视图选择提示）。 */
   batchOutsideCount: number;
+  /** 当前连接已收藏任务的 fullName 集合。 */
+  favoriteNames: Set<string>;
 }>();
 
 const emit = defineEmits<{
@@ -39,9 +41,12 @@ const emit = defineEmits<{
   replaceBatchSelection: [names: string[]];
   clearBatch: [];
   buildBatch: [];
+  toggleFavorite: [job: JobSummary];
 }>();
 
 const filter = ref("");
+/** 只看收藏：打开后 visibleJobs 仅保留已收藏任务。 */
+const onlyFavorites = ref(false);
 const tabsEl = ref<HTMLElement | null>(null);
 const hasOverflow = ref(false);
 const canScrollLeft = ref(false);
@@ -65,8 +70,12 @@ function viewLabel(view: ViewInfo): string {
 
 const visibleJobs = computed(() => {
   const needle = filter.value.trim().toLowerCase();
-  if (!needle) return props.jobs;
-  return props.jobs.filter((job) => job.name.toLowerCase().includes(needle));
+  let result = props.jobs;
+  if (onlyFavorites.value) {
+    result = result.filter((job) => props.favoriteNames.has(job.fullName));
+  }
+  if (!needle) return result;
+  return result.filter((job) => job.name.toLowerCase().includes(needle));
 });
 
 const groups = computed(() => groupJobs(visibleJobs.value));
@@ -285,6 +294,25 @@ watch(tabsEl, () => bindWheel());
           />
         </svg>
       </button>
+      <button
+        type="button"
+        class="icon-button"
+        :class="{ active: onlyFavorites }"
+        :title="t('onlyFavorites')"
+        :aria-label="t('onlyFavorites')"
+        :aria-pressed="onlyFavorites"
+        @click="onlyFavorites = !onlyFavorites"
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M8 2.2l1.7 3.5 3.8.6-2.8 2.7.7 3.8L8 11l-3.4 1.8.7-3.8L2.5 6.3l3.8-.6z"
+            :fill="onlyFavorites ? 'currentColor' : 'none'"
+            stroke="currentColor"
+            stroke-width="1.3"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </button>
       <button type="button" class="icon-button" :title="t('refresh')" @click="emit('refresh')">
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path
@@ -433,6 +461,15 @@ watch(tabsEl, () => bindWheel());
           />
           <span class="dot" :data-tone="statusMeta(job.status).tone" />
           <span class="name">{{ job.name }}</span>
+          <span
+            v-if="!batchMode"
+            class="fav-toggle"
+            role="button"
+            :data-on="favoriteNames.has(job.fullName)"
+            :title="favoriteNames.has(job.fullName) ? t('unfavorite') : t('favorite')"
+            :aria-label="favoriteNames.has(job.fullName) ? t('unfavorite') : t('favorite')"
+            @click.stop="emit('toggleFavorite', job)"
+          >{{ favoriteNames.has(job.fullName) ? "★" : "☆" }}</span>
           <span class="last">#{{ job.lastBuild?.number ?? "—" }}</span>
         </button>
       </template>
@@ -829,6 +866,26 @@ watch(tabsEl, () => bindWheel());
   color: var(--muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+.fav-toggle {
+  flex: none;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 2px 3px;
+  border-radius: 4px;
+  user-select: none;
+}
+
+.fav-toggle:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.fav-toggle[data-on="true"] {
+  color: var(--accent);
 }
 
 .empty {

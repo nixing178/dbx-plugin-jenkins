@@ -18,7 +18,12 @@ export interface CancelRequest {
   jobName: string;
 }
 
-export type ConfirmRequest = StopRequest | CancelRequest;
+export interface UnfavoriteRequest {
+  kind: "unfavorite";
+  fullName: string;
+}
+
+export type ConfirmRequest = StopRequest | CancelRequest | UnfavoriteRequest;
 
 /** Jenkins 的构建号 / 队列 id 都是从 1 开始的正整数。 */
 function isPositiveInteger(value: number | null | undefined): value is number {
@@ -41,6 +46,13 @@ export function createCancelRequest(
 ): CancelRequest | null {
   if (!isPositiveInteger(id)) return null;
   return { kind: "cancel", id: String(id), jobName: (jobName ?? "").trim() };
+}
+
+/** 取消收藏的确认请求；任务全名不可用时返回 null。 */
+export function createUnfavoriteRequest(fullName: string | null | undefined): UnfavoriteRequest | null {
+  const trimmed = (fullName ?? "").trim();
+  if (!trimmed) return null;
+  return { kind: "unfavorite", fullName: trimmed };
 }
 
 /**

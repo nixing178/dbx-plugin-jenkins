@@ -74,12 +74,14 @@ type LifecycleRequest struct {
 
 	// 任务 / 视图 CRUD
 	Name         string         `json:"name"`
+	FullName     string         `json:"fullName"`
 	NewName      string         `json:"newName"`
 	Kind         string         `json:"kind"`
 	Description  string         `json:"description"`
 	Script       string         `json:"script"`
 	XML          string         `json:"xml"`
 	Jobs         []string       `json:"jobs"`
+	FullNames    []string       `json:"fullNames"`
 	IncludeRegex string         `json:"includeRegex"`
 	Recurse      bool           `json:"recurse"`
 	Fields       map[string]any `json:"fields"`
@@ -87,13 +89,17 @@ type LifecycleRequest struct {
 
 // Service 管理每个连接对应的 Jenkins 客户端。
 type Service struct {
-	mu       sync.RWMutex
-	sessions map[string]*jenkins.Client
+	mu        sync.RWMutex
+	sessions  map[string]*jenkins.Client
+	favorites *jenkins.FavoriteStore
 }
 
 // NewService 创建 RPC 服务。
 func NewService() *Service {
-	return &Service{sessions: map[string]*jenkins.Client{}}
+	return &Service{
+		sessions:  map[string]*jenkins.Client{},
+		favorites: jenkins.NewFavoriteStore(jenkins.FavoriteDataDir()),
+	}
 }
 
 // Handle 分发一个 RPC 方法。
@@ -169,6 +175,51 @@ func (s *Service) Handle(ctx context.Context, method string, raw json.RawMessage
 			"language":     "go",
 			"connectionId": request.ConnectionID,
 		}, nil
+
+	// 收藏是纯本地操作，不依赖 Jenkins 会话：放在 session 校验之前，
+	// 断线或未连接时同样能查看/管理收藏。
+	case "jenkins/favorites/list":
+		if strings.TrimSpace(request.ConnectionID) == "" {
+			return nil, invalidParams("missing connectionId")
+		}
+		return map[string]any{"favorites": s.favorites.List(request.ConnectionID)}, nil
+
+	case "jenkins/favorites/add":
+		if strings.TrimSpace(request.ConnectionID) == "" {
+			return nil, invalidParams("missing connectionId")
+		}
+		if strings.TrimSpace(request.FullName) == "" {
+			return nil, invalidParams("missing fullName")
+		}
+		if err := s.favorites.Add(request.ConnectionID, jenkins.Favorite{
+			FullName: request.FullName,
+			Folder:   request.Folder,
+			View:     request.View,
+		}); err != nil {
+			return nil, &Error{Code: -32000, Kind: "internal", Message: "internal: " + err.Error()}
+		}
+		return map[string]any{"success": true}, nil
+
+	case "jenkins/favorites/remove":
+		if strings.TrimSpace(request.ConnectionID) == "" {
+			return nil, invalidParams("missing connectionId")
+		}
+		if strings.TrimSpace(request.FullName) == "" {
+			return nil, invalidParams("missing fullName")
+		}
+		if err := s.favorites.Remove(request.ConnectionID, request.FullName); err != nil {
+			return nil, &Error{Code: -32000, Kind: "internal", Message: "internal: " + err.Error()}
+		}
+		return map[string]any{"success": true}, nil
+
+	case "jenkins/favorites/reorder":
+		if strings.TrimSpace(request.ConnectionID) == "" {
+			return nil, invalidParams("missing connectionId")
+		}
+		if err := s.favorites.Reorder(request.ConnectionID, request.FullNames); err != nil {
+			return nil, &Error{Code: -32000, Kind: "internal", Message: "internal: " + err.Error()}
+		}
+		return map[string]any{"success": true}, nil
 	}
 
 	client, rpcErr := s.session(request.ConnectionID)
