@@ -106,6 +106,7 @@ const Harness = {
             refresh,
             changedBuilds: [],
             stageSnapshot,
+            isFavorite: false,
           }),
         ],
       );

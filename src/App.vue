@@ -4,8 +4,10 @@ import logoUrl from "../assets/plugin.svg";
 import { describeError, jenkinsApi, setConnectionId } from "./api";
 import BatchBuildDialog from "./components/BatchBuildDialog.vue";
 import BuildView from "./components/BuildView.vue";
+import AddFavoriteDialog from "./components/AddFavoriteDialog.vue";
 import ConfirmAction from "./components/ConfirmAction.vue";
 import ConfirmDelete from "./components/ConfirmDelete.vue";
+import FavoritesView from "./components/FavoritesView.vue";
 import JobEditor from "./components/JobEditor.vue";
 import JobList from "./components/JobList.vue";
 import JobView from "./components/JobView.vue";
@@ -37,6 +39,7 @@ import {
 import {
   createCancelRequest,
   createStopRequest,
+  createUnfavoriteRequest,
   isStopTarget,
   type CancelRequest,
   type ConfirmRequest,
@@ -51,6 +54,15 @@ import {
   resolveMouseButton,
   type NavDirection,
 } from "./lib/mouseNav";
+import {
+  favoriteNames as collectFavoriteNames,
+  flattenGroups,
+  groupFavorites,
+  moveFavoriteWithinGroup,
+  moveGroup as moveFavoriteGroup,
+  resolveFavoriteBuildAction,
+  toggleFavorite as toggleFavoriteLocal,
+} from "./lib/favorites";
 import { createNavStack, type NavEntry } from "./lib/navStack";
 import { runningJobs } from "./lib/running";
 import { diffBuildRows, type RefreshUi } from "./lib/refreshStatus";
@@ -89,6 +101,7 @@ import type {
   CreateJobPayload,
   CreateViewPayload,
   ExecutorInfo,
+  Favorite,
   JobConfigResponse,
   JobDetail,
   JobSummary,
@@ -137,6 +150,25 @@ const nodes = ref<NodeInfo[]>([]);
 const executors = ref<ExecutorInfo[]>([]);
 /** 正在执行页：被占用的执行器槽位（含 pending / settling），保持后端顺序。 */
 const runningRows = computed(() => runningJobs(executors.value));
+
+/** 当前连接的任务收藏；纯本地持久化，不依赖 Jenkins 会话。 */
+const favorites = ref<Favorite[]>([]);
+const loadingFavorites = ref(false);
+/** 收藏页折叠状态提升到 App：切换侧栏菜单时组件卸载，状态仍保留（仅当前会话）。 */
+const favoritesCollapsed = ref<Set<string>>(new Set());
+
+function toggleFavoriteCollapse(view: string): void {
+  const next = new Set(favoritesCollapsed.value);
+  if (next.has(view)) next.delete(view);
+  else next.add(view);
+  favoritesCollapsed.value = next;
+}
+const showAddFavorite = ref(false);
+/** 收藏页就地构建：有参任务的参数弹窗数据，独立于 selectedJob，避免跳转打断收藏列表。 */
+const favoriteBuildJob = ref<JobDetail | null>(null);
+const showFavoriteParams = ref(false);
+/** 收藏 fullName 集合，供任务列表 O(1) 判断星标状态。 */
+const favoriteNamesSet = computed(() => collectFavoriteNames(favorites.value));
 
 /**
  * 页面导航历史：鼠标侧键、宿主的前进后退、页面内「返回」共用这一条路径。
@@ -242,27 +274,30 @@ const canManageView = computed(() => isNamedView(activeView.value));
 const confirmTitle = computed(() => {
   const request = pendingConfirm.value;
   if (!request) return "";
-  return request.kind === "stop"
-    ? t("stopConfirm", { number: request.number })
-    : t("cancelConfirm", { id: request.id });
+  if (request.kind === "stop") return t("stopConfirm", { number: request.number });
+  if (request.kind === "cancel") return t("cancelConfirm", { id: request.id });
+  return t("unfavoriteConfirm");
 });
 
-/** 弹窗里点明操作对象，避免在多个任务间切来切去时停错构建。 */
+/** 弹窗里点明操作对象，避免在多个任务间切来切去时停错构建 / 取消错收藏。 */
 const confirmDetail = computed(() => {
   const request = pendingConfirm.value;
   if (!request) return "";
+  if (request.kind === "unfavorite") return request.fullName;
   return request.kind === "stop" ? request.job : request.jobName;
 });
 
 const confirmHint = computed(() => {
   const request = pendingConfirm.value;
   if (!request) return "";
+  if (request.kind === "unfavorite") return t("unfavoriteConfirmHint");
   return request.kind === "stop" ? t("stopConfirmHint") : t("cancelConfirmHint");
 });
 
 const confirmActionLabel = computed(() => {
   const request = pendingConfirm.value;
   if (!request) return "";
+  if (request.kind === "unfavorite") return t("unfavoriteAction");
   return request.kind === "stop" ? t("stopAction") : t("cancelAction");
 });
 
@@ -687,7 +722,8 @@ async function applyEntry(entry: NavEntry): Promise<void> {
       entry.view === "overview" ||
       entry.view === "queue" ||
       entry.view === "nodes" ||
-      entry.view === "running"
+      entry.view === "running" ||
+      entry.view === "favorites"
     ) {
       view.value = entry.view;
       await refreshOnEnter();
@@ -797,11 +833,172 @@ function handlePopState(): void {
 
 /** 侧栏导航：切页后按当前页补刷一次。 */
 async function switchView(
-  next: "overview" | "jobs" | "queue" | "nodes" | "running",
+  next: "overview" | "jobs" | "queue" | "nodes" | "running" | "favorites",
 ): Promise<void> {
   view.value = next;
   recordNav(navEntry({ view: next }));
   await refreshOnEnter();
+}
+
+/** 从后端加载当前连接的收藏；收藏是本地数据，失败不弹全局错误。 */
+async function loadFavorites(): Promise<void> {
+  loadingFavorites.value = true;
+  try {
+    const result = await jenkinsApi.favoritesList();
+    favorites.value = result.favorites ?? [];
+  } catch {
+    favorites.value = [];
+  } finally {
+    loadingFavorites.value = false;
+  }
+}
+
+/** 列表/详情星标：新增收藏直接执行；取消收藏走二次确认。 */
+function toggleJobFavorite(job: Pick<JobSummary, "fullName">): void {
+  if (favoriteNamesSet.value.has(job.fullName)) {
+    requestUnfavorite(job.fullName);
+    return;
+  }
+  const target: Favorite = {
+    fullName: job.fullName,
+    folder: folder.value,
+    view: activeView.value,
+    addedAt: 0,
+  };
+  const previous = favorites.value;
+  favorites.value = toggleFavoriteLocal(previous, target);
+  void jenkinsApi.favoritesAdd(target).then(
+    () => showToast(t("favoriteAdded"), "success"),
+    (error) => {
+      favorites.value = previous;
+      showToast(describeError(error), "info");
+    },
+  );
+}
+
+/** 发起取消收藏确认（三处入口共用）：只弹窗，真正移除在 confirmPending 里。 */
+function requestUnfavorite(fullName: string): void {
+  const request = createUnfavoriteRequest(fullName);
+  if (!request) return;
+  pendingConfirm.value = request;
+}
+
+/** 真正执行取消收藏：乐观移除 + 落后端，失败回滚。 */
+async function doRemoveFavorite(fullName: string): Promise<void> {
+  const previous = favorites.value;
+  favorites.value = previous.filter((item) => item.fullName !== fullName);
+  try {
+    await jenkinsApi.favoritesRemove(fullName);
+    showToast(t("favoriteRemoved"), "success");
+  } catch (error) {
+    favorites.value = previous;
+    showToast(describeError(error), "info");
+  }
+}
+
+/** 从收藏页打开任务：走 selectJob 按 fullName 直取，不依赖当前列表过滤。 */
+async function openFavorite(favorite: Favorite): Promise<void> {
+  await selectJob({ fullName: favorite.fullName });
+  if (view.value === "jobs") recordNav(navEntry({ job: favorite.fullName }));
+}
+
+/** 拖拽落盘的通用收尾：乐观更新 → reorder RPC → 失败回滚。 */
+async function persistReorder(next: Favorite[], previous: Favorite[]): Promise<void> {
+  favorites.value = next;
+  try {
+    await jenkinsApi.favoritesReorder(flattenGroups(groupFavorites(next)));
+  } catch (error) {
+    favorites.value = previous;
+    showToast(describeError(error), "info");
+  }
+}
+
+/** 组内任务拖拽。 */
+async function moveFavoriteItem(groupIndex: number, from: number, to: number): Promise<void> {
+  const previous = favorites.value;
+  const grouped = groupFavorites(previous);
+  const moved = moveFavoriteWithinGroup(grouped, groupIndex, from, to);
+  // 越界时纯函数原样返回同一个引用，跳过无意义的落盘。
+  if (moved === grouped) return;
+  await persistReorder(moved.flatMap((group) => group.items), previous);
+}
+
+/** 组拖拽。 */
+async function moveFavoriteGroupOrder(from: number, to: number): Promise<void> {
+  const previous = favorites.value;
+  const grouped = groupFavorites(previous);
+  const moved = moveFavoriteGroup(grouped, from, to);
+  if (moved === grouped) return;
+  await persistReorder(moved.flatMap((group) => group.items), previous);
+}
+
+/**
+ * 收藏页构建：智能分流，全程留在收藏页。
+ * 无参直接触发；有参就地弹出参数框（独立 JobDetail，不跳任务详情）。
+ */
+async function buildFavorite(favorite: Favorite): Promise<void> {
+  if (readOnly.value) {
+    showToast(t("readOnlyManageHint"), "info");
+    return;
+  }
+  let detail: JobDetail;
+  try {
+    detail = await jenkinsApi.job(favorite.fullName);
+  } catch (error) {
+    showToast(describeError(error), "info");
+    return;
+  }
+  const action = resolveFavoriteBuildAction(detail);
+  if (action === "disabled") {
+    showToast(t("batchReasonNotBuildable"), "info");
+    return;
+  }
+  if (action === "params") {
+    favoriteBuildJob.value = detail;
+    showFavoriteParams.value = true;
+    return;
+  }
+  await runFavoriteBuild(favorite.fullName, {});
+}
+
+/** 收藏页就地参数框提交：直接触发该任务构建，不切页、不动 selectedJob。 */
+async function submitFavoriteBuild(params: Record<string, unknown>): Promise<void> {
+  const job = favoriteBuildJob.value;
+  if (!job) return;
+  showFavoriteParams.value = false;
+  await runFavoriteBuild(job.fullName, params);
+}
+
+/** 收藏页触发构建的公共收尾：提示 + 补刷收藏页（构建状态由概览/任务页承担）。 */
+async function runFavoriteBuild(fullName: string, params: Record<string, unknown>): Promise<void> {
+  try {
+    const result = await jenkinsApi.trigger(fullName, params);
+    showToast(t("buildQueued", { queueId: result.queueId || "?" }));
+    void loadFavorites();
+  } catch (error) {
+    setError(error);
+  }
+}
+
+/** 收藏页添加弹窗：批量收藏选中的任务。 */
+async function addFavorites(jobs: JobSummary[]): Promise<void> {
+  showAddFavorite.value = false;
+  for (const job of jobs) {
+    const target: Favorite = {
+      fullName: job.fullName,
+      folder: folder.value,
+      view: activeView.value,
+      addedAt: 0,
+    };
+    if (favoriteNamesSet.value.has(job.fullName)) continue;
+    favorites.value = toggleFavoriteLocal(favorites.value, target);
+    try {
+      await jenkinsApi.favoritesAdd(target);
+    } catch (error) {
+      showToast(describeError(error), "info");
+    }
+  }
+  showToast(t("favoriteAdded"), "success");
 }
 
 /** 点任务：切到该任务并记入历史。 */
@@ -1516,7 +1713,8 @@ async function confirmPending(): Promise<void> {
   confirmBusy.value = true;
   try {
     if (request.kind === "stop") await runStop(request);
-    else await runCancel(request);
+    else if (request.kind === "cancel") await runCancel(request);
+    else await doRemoveFavorite(request.fullName);
   } finally {
     confirmBusy.value = false;
     pendingConfirm.value = null;
@@ -1845,6 +2043,8 @@ async function refreshCurrent(): Promise<void> {
       await loadExecutors();
     } else if (view.value === "nodes") {
       await loadNodes();
+    } else if (view.value === "favorites") {
+      await loadFavorites();
     } else {
       await refreshJob();
     }
@@ -1897,6 +2097,8 @@ onMounted(async () => {
   window.addEventListener("mouseup", handleMouseNavButton);
   window.addEventListener("popstate", handlePopState);
   await loadIdentity();
+  // 收藏是本地数据，和首屏并行加载、不阻塞；失败也不会弹全局错误。
+  void loadFavorites();
   // 首屏游标用 replace 写进当前条目（不新增记录）：放在 loadIdentity 之后，
   // 是因为 activeView 要等 loadViews 拉完才定下来，否则初始条目会留下空视图名。
   // 之后每次导航都 push，宿主栈与内部栈保持 1:1 对应。
@@ -2002,6 +2204,24 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="nav-item"
+          :class="{ active: view === 'favorites' }"
+          @click="switchView('favorites')"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M8 2.2l1.7 3.5 3.8.6-2.8 2.7.7 3.8L8 11l-3.4 1.8.7-3.8L2.5 6.3l3.8-.6z"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.3"
+              stroke-linejoin="round"
+            />
+          </svg>
+          <span>{{ t("favorites") }}</span>
+          <span v-if="favorites.length" class="nav-count">{{ favorites.length }}</span>
+        </button>
+        <button
+          type="button"
+          class="nav-item"
           :class="{ active: view === 'running' }"
           @click="switchView('running')"
         >
@@ -2085,6 +2305,22 @@ onBeforeUnmount(() => {
           @refresh="loadNodes"
         />
 
+        <FavoritesView
+          v-else-if="view === 'favorites'"
+          :favorites="favorites"
+          :loading="loadingFavorites"
+          :read-only="readOnly"
+          :collapsed="favoritesCollapsed"
+          @refresh="loadFavorites"
+          @open="openFavorite"
+          @remove="requestUnfavorite($event.fullName)"
+          @build="buildFavorite"
+          @add="showAddFavorite = true"
+          @move-item="moveFavoriteItem"
+          @move-group="moveFavoriteGroupOrder"
+          @toggle-collapse="toggleFavoriteCollapse"
+        />
+
         <StageView
           v-else-if="view === 'stages' && selectedJob"
           :job="selectedJob.fullName"
@@ -2123,6 +2359,7 @@ onBeforeUnmount(() => {
             :batch-mode="batchMode"
             :batch-selected="batchSelected"
             :batch-outside-count="batchOutsideCount"
+            :favorite-names="favoriteNamesSet"
             @select="openJob"
             @open-folder="navigateFolder($event.fullName)"
             @navigate="navigateFolder"
@@ -2138,6 +2375,7 @@ onBeforeUnmount(() => {
             @replace-batch-selection="replaceBatchSelection"
             @clear-batch="clearBatchSelection"
             @build-batch="openBatchBuild"
+            @toggle-favorite="toggleJobFavorite"
           />
 
           <JobView
@@ -2151,8 +2389,10 @@ onBeforeUnmount(() => {
             :refresh="refreshUi"
             :changed-builds="changedBuilds"
             :stage-snapshot="buildStageSnapshot"
+            :is-favorite="favoriteNamesSet.has(selectedJob.fullName)"
             @build="triggerBuild()"
             @build-with-params="showParams = true"
+            @toggle-favorite="toggleJobFavorite(selectedJob)"
             @stop="stopLastBuild"
             @open-build="openBuild"
             @open-stages="openStages"
@@ -2172,6 +2412,22 @@ onBeforeUnmount(() => {
       :job="selectedJob"
       @submit="submitParams"
       @cancel="showParams = false"
+    />
+
+    <ParamDialog
+      v-if="showFavoriteParams && favoriteBuildJob"
+      :job="favoriteBuildJob"
+      @submit="submitFavoriteBuild"
+      @cancel="showFavoriteParams = false"
+    />
+
+    <AddFavoriteDialog
+      v-if="showAddFavorite"
+      :folder="folder"
+      :view="activeView"
+      :existing-names="favoriteNamesSet"
+      @add="addFavorites"
+      @cancel="showAddFavorite = false"
     />
 
     <JobEditor

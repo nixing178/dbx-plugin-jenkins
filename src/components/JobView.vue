@@ -20,11 +20,14 @@ const props = defineProps<{
   changedBuilds: number[];
   /** 正在构建的那一次构建的阶段快照；有就按阶段步进，没有则回退时长估算。 */
   stageSnapshot: { number: number; stages: StageInfo[] } | null;
+  /** 当前任务是否已收藏。 */
+  isFavorite: boolean;
 }>();
 
 const emit = defineEmits<{
   build: [];
   buildWithParams: [];
+  toggleFavorite: [];
   stop: [];
   openBuild: [number: number];
   openStages: [];
@@ -96,6 +99,15 @@ function triggerBuild(): void {
           @click="emit('openStages')"
         >
           {{ t("stageView") }}
+        </button>
+        <button
+          type="button"
+          class="ghost favorite-button"
+          :class="{ active: isFavorite }"
+          :title="isFavorite ? t('unfavorite') : t('favorite')"
+          @click="emit('toggleFavorite')"
+        >
+          {{ isFavorite ? "★" : "☆" }} {{ isFavorite ? t("unfavorite") : t("favorite") }}
         </button>
         <button v-if="!readOnly" type="button" class="ghost" @click="emit('editJob')">
           {{ t("editJob") }}
@@ -347,6 +359,12 @@ h1 {
 .ghost.done {
   border-color: var(--success);
   color: var(--success);
+}
+
+.favorite-button.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .ghost.danger-text {
