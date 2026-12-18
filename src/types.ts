@@ -364,3 +364,11 @@ export interface MutationResult {
   success: boolean;
   fullName?: string;
 }
+
+/** 一条任务收藏，按连接隔离存储。 */
+export interface Favorite {
+  fullName: string;
+  folder: string;
+  view: string;
+  addedAt: number;
+}

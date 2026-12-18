@@ -10,6 +10,7 @@ import type {
   CreateJobPayload,
   CreateViewPayload,
   ExecutorInfo,
+  Favorite,
   JobConfigResponse,
   JobDetail,
   JobSummary,
@@ -305,5 +306,22 @@ export const jenkinsApi = {
 
   deleteView(view: string): Promise<MutationResult> {
     return invoke<MutationResult>("jenkins/deleteView", { view }, 60_000);
+  },
+
+  /** 收藏是纯本地操作，断线也可用；无需 Jenkins 会话。 */
+  favoritesList(): Promise<{ favorites: Favorite[] }> {
+    return invoke<{ favorites: Favorite[] }>("jenkins/favorites/list", {}, 15_000);
+  },
+
+  favoritesAdd(favorite: Favorite): Promise<MutationResult> {
+    return invoke<MutationResult>("jenkins/favorites/add", { ...favorite }, 15_000);
+  },
+
+  favoritesRemove(fullName: string): Promise<MutationResult> {
+    return invoke<MutationResult>("jenkins/favorites/remove", { fullName }, 15_000);
+  },
+
+  favoritesReorder(fullNames: string[]): Promise<MutationResult> {
+    return invoke<MutationResult>("jenkins/favorites/reorder", { fullNames }, 15_000);
   },
 };

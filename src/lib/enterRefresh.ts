@@ -1,5 +1,13 @@
 /** 应用内的页面标识（构建详情与阶段视图依赖选中任务，不参与进入刷新）。 */
-export type AppView = "overview" | "jobs" | "build" | "stages" | "queue" | "nodes" | "running";
+export type AppView =
+  | "overview"
+  | "jobs"
+  | "build"
+  | "stages"
+  | "queue"
+  | "nodes"
+  | "running"
+  | "favorites";
 
 /** 进入页面时需要补刷的数据源。 */
 export type EnterRefreshAction =
