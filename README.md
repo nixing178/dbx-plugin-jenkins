@@ -3,7 +3,7 @@
 在 DBX 内管理 Jenkins 任务、构建、控制台日志、队列与节点。
 
 - 插件 ID：`io.github.nixing178.jenkins`
-- 当前版本：`0.14.1`（全部 10 个 Jenkins MCP 工具声明宿主注入的 `connectionId`，支持按连接授权，无需放宽全局只读；新增「收藏」菜单：任务列表行点星标收藏、只看收藏筛选、收藏页一键跳转，按连接隔离、sidecar 本地持久化、断线可用；新增「正在执行」菜单：展示占用中的执行器槽位与进度、5s 常驻刷新、点击跳转任务；修复刚启动任务被误判为「收尾中」；支持 Active Choices 级联参数、外部 MCP、构建详情参数、API Token 与用户名密码、制品下载与归档配置、控制台日志全量导出）
+- 当前版本：`0.15.0`（「收藏」功能完整版：按视图分组、组/组内两级拖拽排序、任务名搜索、分组折叠、就地构建参数框、批量添加、取消收藏二次确认；按连接隔离、sidecar 本地持久化、断线可用；全部 10 个 Jenkins MCP 工具声明宿主注入的 `connectionId`，支持按连接授权；「正在执行」菜单展示占用中的执行器槽位与进度、5s 常驻刷新；修复刚启动任务被误判为「收尾中」；支持 Active Choices 级联参数、外部 MCP、构建详情参数、API Token 与用户名密码、制品下载与归档配置、控制台日志全量导出）
 - 形态：Go Sidecar + Vue3 静态工作台
 - 许可证：Apache-2.0
 
@@ -425,7 +425,7 @@ manifest 里 `mcp.external_tools: true` 并逐工具声明 `access` 后，上述
 | M31 折叠状态修复 | 已完成（折叠状态从 FavoritesView 组件内提升到 App 层，切换侧栏菜单导致组件卸载也不再丢失；改为 prop + emit，仍不跨浏览器重启持久化；473 前端用例 + typecheck/build 全绿） |
 | M32 取消收藏二次确认 | 已完成（三处取消入口统一走 ConfirmAction 确认框，显示任务全名 + 说明；confirmRequest 加 UnfavoriteRequest + createUnfavoriteRequest TDD 红→绿；新增收藏仍即时；475 前端用例 + typecheck/build 全绿） |
 
-> 0.14.1 为当前对外版本号；M14–M18b 的内部迭代号（0.11.0–0.16.1）不再对外使用，逐版本验收记录见 [`docs/test-evidence.md`](./docs/test-evidence.md)。
+> 0.15.0 为当前对外版本号；M14–M18b 的内部迭代号（0.11.0–0.16.1）不再对外使用，逐版本验收记录见 [`docs/test-evidence.md`](./docs/test-evidence.md)。
 
 > 任务列表已按 Jenkins 原生 Views 分组：顶部 Tab 切换视图，视图内分「文件夹 / 任务」两组。
 > Tab 溢出时左右箭头滚动，当前视图自动居中；打开视图自动选中首个任务；左栏宽 320px。
