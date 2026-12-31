@@ -70,6 +70,9 @@ function updateMultiSelect(parameter: ParameterDefinition, value: string): void 
       <span v-if="isFile(parameter)" class="warn">
         {{ t("paramFileUnsupported") }}
       </span>
+      <span v-if="parameter.optionsError" class="warn">
+        {{ t("paramOptionsFallback", { error: parameter.optionsError }) }}
+      </span>
 
       <MultiSelectField
         v-if="isMultiSelect(parameter)"

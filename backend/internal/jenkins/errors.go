@@ -10,6 +10,7 @@ const (
 	ErrReadOnly          ErrorKind = "read_only"
 	ErrUnauthorized      ErrorKind = "unauthorized"
 	ErrForbidden         ErrorKind = "forbidden"
+	ErrForbiddenRead     ErrorKind = "forbidden_read"
 	ErrNotFound          ErrorKind = "not_found"
 	ErrRequest           ErrorKind = "request_failed"
 	ErrRejected          ErrorKind = "rejected"

@@ -98,7 +98,7 @@ func (c *Client) GetArtifactInfo(
 			response.StatusCode == http.StatusNotImplemented:
 			// 反代 / 老版本 Jenkins 不支持 HEAD，落到下载分支。
 		default:
-			return nil, newAPIError(response.StatusCode, nil)
+			return nil, newReadAPIError(response.StatusCode, nil)
 		}
 	} else {
 		return nil, requestErr
@@ -248,7 +248,7 @@ func (c *Client) prepareArtifactWithProgress(
 
 	if response.StatusCode >= http.StatusBadRequest {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 64*1024))
-		return "", newAPIError(response.StatusCode, body)
+		return "", newReadAPIError(response.StatusCode, body)
 	}
 
 	temp, err := os.CreateTemp(dir, "artifact-*.part")

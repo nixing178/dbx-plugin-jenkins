@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -17,12 +18,15 @@ import (
 const (
 	parameterSessionTTL  = time.Minute
 	maxParameterSessions = 8
+	// gitParameterDescriptor 是 git-parameter 插件的 GitParameterDefinition 全类名。
+	gitParameterDescriptor = "net.uaznia.lukanus.hudson.plugins.gitparameter.GitParameterDefinition"
 )
 
 type parameterSession struct {
 	parameters []ParameterDefinition
 	forms      map[string]activeChoiceForm
 	formURL    string
+	jobPath    string
 	options    map[string]ParameterDefinition
 	expires    time.Time
 }
@@ -54,6 +58,24 @@ func (c *Client) getParameterOptions(ctx context.Context, fullName string, value
 	normalizeParameterValues(parameters, values, false)
 	for index := range parameters {
 		base := parameters[index]
+		if base.GitOption {
+			key := base.Name + "\x00git"
+			if cached, ok := session.options[key]; ok {
+				parameters[index] = cloneParameterDefinition(cached)
+				normalizeParameterValues(parameters[:index+1], values, true)
+				continue
+			}
+			choices, optionsErr := c.fetchGitParameterOptions(ctx, session, base.Name)
+			parameter := cloneParameterDefinition(base)
+			parameter.Choices = choices
+			parameter.OptionsError = optionsErr
+			if optionsErr == "" {
+				session.options[key] = cloneParameterDefinition(parameter)
+			}
+			parameters[index] = parameter
+			normalizeParameterValues(parameters[:index+1], values, true)
+			continue
+		}
 		form, ok := session.forms[base.Name]
 		if !base.Dynamic || !ok {
 			continue
@@ -87,6 +109,59 @@ func (c *Client) getParameterOptions(ctx context.Context, fullName string, value
 		normalizeParameterValues(parameters[:index+1], values, true)
 	}
 	return parameters, nil
+}
+
+// fetchGitParameterOptions 调用 git-parameter 插件构建页所用的同一接口拉取分支/标签选项。
+// 该接口语义只读但只接受 POST，因此走 postRaw 绕过只读标记；失败时交给参数级提示并保留文本框回退。
+func (c *Client) fetchGitParameterOptions(ctx context.Context, session *parameterSession, name string) ([]string, string) {
+	if session.jobPath == "" || strings.TrimSpace(name) == "" {
+		return nil, "missing git parameter context"
+	}
+	endpoint := session.jobPath + "/descriptorByName/" + gitParameterDescriptor +
+		"/fillValueItems?param=" + url.QueryEscape(name)
+	response, err := c.postRaw(ctx, endpoint, "application/x-www-form-urlencoded", nil)
+	if err != nil {
+		return nil, err.Error()
+	}
+	var payload struct {
+		Values []struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"values"`
+		Errors []string `json:"errors"`
+	}
+	if err := json.Unmarshal(response.Body, &payload); err != nil {
+		return nil, "cannot decode Git parameter options"
+	}
+	if len(payload.Errors) > 0 {
+		messages := make([]string, 0, len(payload.Errors))
+		for _, item := range payload.Errors {
+			if trimmed := strings.TrimSpace(item); trimmed != "" {
+				messages = append(messages, trimmed)
+			}
+		}
+		if len(messages) == 0 {
+			messages = append(messages, "Jenkins reported a Git parameter error")
+		}
+		return nil, strings.Join(messages, "; ")
+	}
+	choices := make([]string, 0, len(payload.Values))
+	for _, item := range payload.Values {
+		value := item.Value
+		if value == "" {
+			value = item.Name
+		}
+		if value != "" {
+			choices = append(choices, value)
+		}
+	}
+	return choices, ""
+}
+
+func isGitParameterClass(class, paramType string) bool {
+	return class == gitParameterDescriptor ||
+		strings.HasSuffix(class, ".GitParameterDefinition") ||
+		paramType == "GitParameterDefinition"
 }
 
 // normalizeParameterValues 在求值每个级联参数前统一上游的当前值。
@@ -143,15 +218,21 @@ func (c *Client) loadParameterSession(ctx context.Context, fullName string) (*pa
 		expires:    time.Now().Add(parameterSessionTTL),
 	}
 	dynamic := false
+	gitOption := false
 	for _, parameter := range job.Parameters {
 		dynamic = dynamic || parameter.Dynamic
+		gitOption = gitOption || parameter.GitOption
 	}
-	if !dynamic {
+	if !dynamic && !gitOption {
 		return session, nil
 	}
 	jobPath, err := JobPath(fullName)
 	if err != nil {
 		return nil, &APIError{Kind: ErrInvalidConfig, Message: err.Error()}
+	}
+	session.jobPath = jobPath
+	if !dynamic {
+		return session, nil
 	}
 	body, err := c.getRaw(ctx, jobPath+"/build?delay=0sec", "text/html", http.StatusMethodNotAllowed)
 	if err != nil {

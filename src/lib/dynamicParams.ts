@@ -1,8 +1,10 @@
 import type { ParameterDefinition } from "../types";
 import { parseSelection } from "./paramValue";
 
-export function hasDynamicParameters(parameters: ParameterDefinition[]): boolean {
-  return parameters.some((parameter) => parameter.dynamic === true);
+export function hasRemoteOptions(parameters: ParameterDefinition[]): boolean {
+  return parameters.some(
+    (parameter) => parameter.dynamic === true || parameter.gitOption === true,
+  );
 }
 
 /** 返回本轮归一化实际改变了哪些级联引用值，用于判断是否需要补一轮求值。 */

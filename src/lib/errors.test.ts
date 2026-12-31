@@ -23,6 +23,9 @@ describe("errorText", () => {
   it("localizes known kinds in Chinese", () => {
     expect(errorText("unauthorized: 401", "zh")).toBe("认证失败，请检查用户名与 API Token");
     expect(errorText("forbidden: 403", "zh")).toBe("权限不足，或 CSRF crumb 被拒绝");
+    expect(errorText("forbidden_read: 403", "zh")).toBe(
+      "当前账号没有读取 Jenkins 的权限，请检查 Jenkins 授权（Overall/Read）或连接凭据",
+    );
     expect(errorText("not_found: 404", "zh")).toBe("Jenkins 地址、上下文路径或资源不存在");
     expect(errorText("timeout: deadline", "zh")).toBe("连接 Jenkins 超时");
     expect(errorText("network: dial", "zh")).toBe("无法访问 Jenkins，请检查网络与证书");
@@ -38,6 +41,9 @@ describe("errorText", () => {
       "Authentication failed. Check the username and API token.",
     );
     expect(errorText("timeout: deadline", "en")).toBe("Connecting to Jenkins timed out.");
+    expect(errorText("forbidden_read: 403", "en")).toBe(
+      "The current account cannot read Jenkins. Check Overall/Read permissions and the connection credentials.",
+    );
   });
 
   it("strips an unknown prefix but keeps the detail", () => {

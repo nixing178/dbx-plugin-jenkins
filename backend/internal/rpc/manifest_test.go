@@ -200,6 +200,10 @@ func TestManifestExposesMCPToolsExternally(t *testing.T) {
 		readOnly[tool.Name] = true
 	}
 	wantAccess := map[string]string{
+		"create_job":        "write",
+		"update_job_config": "write",
+		"delete_job":        "full",
+		"add_job_to_view":   "write",
 		"trigger_build":     "write",
 		"cancel_queue_item": "write",
 		"stop_build":        "full",

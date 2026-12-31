@@ -42,6 +42,10 @@ export interface ParameterDefinition {
   /** uno-choice 的复选框/多选列表，值按逗号拼接。 */
   multiSelect?: boolean | null;
   dynamic?: boolean;
+  /** git-parameter 插件的分支/标签参数，选项由 Jenkins 的 fillValueItems 接口提供。 */
+  gitOption?: boolean;
+  /** git 参数选项拉取失败原因；此时 options 为空并退回文本框输入。 */
+  optionsError?: string;
   referencedParameters?: string[];
   selectedValues?: string[];
   disabledChoices?: string[];

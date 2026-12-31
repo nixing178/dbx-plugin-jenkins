@@ -137,6 +137,7 @@ func (c *Client) GetJob(ctx context.Context, fullName string) (*JobDetail, error
 				Description: definition.Description,
 				Choices:     definition.Choices,
 				Dynamic:     isDynamicChoiceClass(definition.Class),
+				GitOption:   isGitParameterClass(definition.Class, definition.Type),
 			}
 			if definition.DefaultParameterValue != nil {
 				parameter.DefaultValue = anyToString(definition.DefaultParameterValue.Value)

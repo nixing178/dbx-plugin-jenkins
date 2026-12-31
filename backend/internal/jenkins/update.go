@@ -106,6 +106,19 @@ func ParseJobFields(xmlText, fullName string) (*JobFields, error) {
 	return fields, nil
 }
 
+// ParseJobScript 提取 Pipeline 任务的 Groovy 脚本原文。
+// XML 解码天然只做一层实体反转义（&quot; &apos; &lt; &gt; &amp;），不会重复解码。
+func ParseJobScript(xmlText string) (string, error) {
+	var document jobConfigDocument
+	if err := xml.Unmarshal([]byte(normalizeXMLVersion(xmlText)), &document); err != nil {
+		return "", invalidXMLError(err.Error())
+	}
+	if document.Definition == nil || document.Definition.Script == "" {
+		return "", &APIError{Kind: ErrInvalidConfig, Message: "job has no pipeline script"}
+	}
+	return document.Definition.Script, nil
+}
+
 // parseListViewDocument 解析视图 XML，并确认它是 ListView。
 func parseListViewDocument(xmlText string) (listViewDocument, error) {
 	var document listViewDocument
@@ -246,6 +259,39 @@ func (c *Client) UpdateView(ctx context.Context, name string, update ViewUpdate)
 		return "", err
 	}
 	return currentName, nil
+}
+
+// AddJobToView 把任务追加进 ListView 的显式 jobNames；已在视图内时为 no-op（added=false）。
+func (c *Client) AddJobToView(ctx context.Context, view, fullName string) (bool, error) {
+	if c.readOnly {
+		return false, &APIError{Kind: ErrReadOnly, Message: "connection is in read-only mode"}
+	}
+	xmlText, err := c.GetViewConfig(ctx, view)
+	if err != nil {
+		return false, err
+	}
+	current, err := ParseListViewFields(xmlText)
+	if err != nil {
+		return false, err
+	}
+	job := strings.Trim(strings.TrimSpace(fullName), "/")
+	if job == "" {
+		return false, &APIError{Kind: ErrInvalidConfig, Message: "job name is required"}
+	}
+	for _, name := range current.JobNames {
+		if name == job {
+			return false, nil
+		}
+	}
+	current.JobNames = append(current.JobNames, job)
+	patched, err := PatchListView(xmlText, current)
+	if err != nil {
+		return false, err
+	}
+	if err := c.SaveViewConfig(ctx, view, patched); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // RenameView 原地重命名视图。

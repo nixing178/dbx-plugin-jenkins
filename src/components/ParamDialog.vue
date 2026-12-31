@@ -5,7 +5,7 @@ import { t } from "../i18n";
 import { buildParamValues } from "../lib/batchBuild";
 import {
   changedReferencedParameters,
-  hasDynamicParameters,
+  hasRemoteOptions,
   reconcileParameterValues,
 } from "../lib/dynamicParams";
 import type { JobDetail, ParameterDefinition } from "../types";
@@ -70,7 +70,7 @@ function onKeydown(event: KeyboardEvent): void {
 
 onMounted(() => {
   window.addEventListener("keydown", onKeydown);
-  if (hasDynamicParameters(parameters.value)) void loadOptions();
+  if (hasRemoteOptions(parameters.value)) void loadOptions();
 });
 onBeforeUnmount(() => {
   optionsRequest++;

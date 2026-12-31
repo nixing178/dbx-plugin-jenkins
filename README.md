@@ -1,9 +1,9 @@
 # Jenkins Console · DBX 插件
 
-在 DBX 内管理 Jenkins 任务、构建、控制台日志、队列与节点。
+在 DBX 内管理 Jenkins 任务、视图、构建、控制台日志、队列与节点，并向 AI 客户端开放 MCP 工具。
 
 - 插件 ID：`io.github.nixing178.jenkins`
-- 当前版本：`0.15.0`（「收藏」功能完整版：按视图分组、组/组内两级拖拽排序、任务名搜索、分组折叠、就地构建参数框、批量添加、取消收藏二次确认；按连接隔离、sidecar 本地持久化、断线可用；全部 10 个 Jenkins MCP 工具声明宿主注入的 `connectionId`，支持按连接授权；「正在执行」菜单展示占用中的执行器槽位与进度、5s 常驻刷新；修复刚启动任务被误判为「收尾中」；支持 Active Choices 级联参数、外部 MCP、构建详情参数、API Token 与用户名密码、制品下载与归档配置、控制台日志全量导出）
+- 当前版本：`0.17.0`（Git Parameter「分支或标签」参数下拉（失败回退文本框并提示）、GET 403 单独提示缺少读权限；「收藏」功能完整版：按视图分组、组/组内两级拖拽排序、任务名搜索、分组折叠、就地构建参数框、批量添加、取消收藏二次确认；按连接隔离、sidecar 本地持久化、断线可用；全部 16 个 Jenkins MCP 工具声明宿主注入的 `connectionId`，支持按连接授权，外部 MCP 可分页读取配置与脚本、创建/更新/删除任务（freestyle 可带参数定义）并挂进视图；「正在执行」菜单展示占用中的执行器槽位与进度、5s 常驻刷新；修复刚启动任务被误判为「收尾中」；支持 Active Choices 级联参数、外部 MCP、构建详情参数、API Token 与用户名密码、制品下载与归档配置、控制台日志全量导出）
 - 形态：Go Sidecar + Vue3 静态工作台
 - 许可证：Apache-2.0
 
@@ -343,16 +343,22 @@ Fork 协作时，保留上游插件 ID、publisher 和项目链接，将代码�
 | --- | --- | --- |
 | `list_jobs` | 只读 | 列出根目录/文件夹任务，支持名称过滤 |
 | `get_job` | 只读 | 任务详情与参数定义 |
+| `get_job_config` | 只读 | 任务 config.xml 原文，按字符分页（首行 `[CONFIG META]`，默认 8000、上限 16000，传 `nextStart` 续读） |
+| `get_job_script` | 只读 | 仅 Pipeline 脚本 Groovy 原文（XML 实体反转义一次，`[SCRIPT META]` 同款分页） |
 | `list_builds` | 只读 | 最近构建列表 |
 | `get_build` | 只读 | 单次构建详情、构建参数、变更集、产物 |
 | `get_console_log` | 只读 | 增量控制台日志（用 `nextStart` 续读） |
 | `list_queue` | 只读 | 队列与阻塞原因 |
 | `list_nodes` | 只读 | 节点状态与执行器 |
+| `create_job` | 写 | 创建 freestyle/pipeline 任务（可指定文件夹），pipeline 必须带 script，freestyle 可带参数定义 |
+| `update_job_config` | 写 | 就地更新已有任务：script 只换 `<definition>/<script>`，description 只换顶层 `<description>`，其余节点原样；返回 `scriptChars` |
+| `delete_job` | 写 | 删除任务（destructive）；任务不存在返回 `not_found` |
+| `add_job_to_view` | 写 | 把任务挂进 ListView，已在视图内时为 no-op |
 | `trigger_build` | 写 | 触发构建（可有参），宿主逐次确认 |
 | `stop_build` | 写 | 停止构建（destructive） |
 | `cancel_queue_item` | 写 | 取消排队（destructive） |
 
-只读连接下，3 个写工具不会出现在工具列表中；后端仍会二次拦截。
+只读连接下，7 个写工具不会出现在工具列表中；后端仍会二次拦截。
 
 ### 外部 MCP（dbx-mcp）
 
@@ -364,7 +370,11 @@ manifest 里 `mcp.external_tools: true` 并逐工具声明 `access` 后，上述
 
 | 工具 | toolset | access | 外部语义 |
 | --- | --- | --- | --- |
-| `list_jobs` / `get_job` / `list_builds` / `get_build` / `get_console_log` / `list_queue` / `list_nodes` | `inspect` | `read` | 不改状态，可免确认 |
+| `list_jobs` / `get_job` / `get_job_config` / `get_job_script` / `list_builds` / `get_build` / `get_console_log` / `list_queue` / `list_nodes` | `inspect` | `read` | 不改状态，可免确认 |
+| `create_job` | `control` | `write` | 创建任务，普通变更；同名重复创建 Jenkins 返回 400，不覆盖既有任务 |
+| `update_job_config` | `control` | `write` | 就地更新配置，普通变更 |
+| `delete_job` | `control` | `full` | 破坏性，可能触发宿主人工确认 |
+| `add_job_to_view` | `control` | `write` | 挂进 ListView，幂等 no-op |
 | `trigger_build` | `control` | `write` | 普通变更 |
 | `cancel_queue_item` | `control` | `write` | 普通变更，可重触发 |
 | `stop_build` | `control` | `full` | 破坏性，可能触发宿主人工确认 |
@@ -378,6 +388,10 @@ manifest 里 `mcp.external_tools: true` 并逐工具声明 `access` 后，上述
 - 宿主做工具发现时可能连上下文都不给（`connectionId` 与 `lifecycle` 皆空，0.13.0 会显示「工具发现失败」），
   此时 `mcp/tools` 返回完整工具面，实际调用仍按连接的只读状态裁剪；
 - 新增工具或提升 access 级别后，宿主会在用户确认前保持隐藏，插件升级不会静默扩权。
+- 写工具具有真实副作用：`create_job` / `update_job_config` 可写入任意 Pipeline 脚本（等价于在 Jenkins agent 上执行代码），`delete_job` / `stop_build` 会删除任务或停止构建；对不可信的外部客户端请把授权上限保持在 `inspect`/`read`，放开写工具时务必打开宿主「调用安全确认」；
+- 只读工具 `get_job_config` / `get_job_script` / `get_job` 返回脚本与参数默认值原文，可能包含脚本内嵌的明文密钥（如 webhook key）；请只对可信客户端开放 `read` 上限，并按连接授权缩小范围；
+- `lifecycle` 载荷等价于连接凭据（含 Jenkins 主机与令牌），由宿主 `dbx-mcp` 从已授权连接解析注入，插件不校验其来源——宿主不得把外部客户端输入原样透传为 `lifecycle`；
+- 安全加固：GET 只允许同源重定向（跨源直接拒绝）；config.xml 超过 8 MiB 返回明确错误而不是静默截断；`create_job` / `update_job_config` 的 `script` 上限 2 MiB。
 
 ## 当前进度
 
@@ -424,8 +438,14 @@ manifest 里 `mcp.external_tools: true` 并逐工具声明 `access` 后，上述
 | M30 收藏搜索与折叠 | 已完成（收藏页顶部搜索框按任务全名模糊过滤分组、命中组自动展开；点组头空白处折叠/展开、▾/▸ 提示，状态仅当前会话；filterFavoriteGroups 纯函数 5 用例 TDD 红→绿；473 前端用例 + typecheck/build 全绿） |
 | M31 折叠状态修复 | 已完成（折叠状态从 FavoritesView 组件内提升到 App 层，切换侧栏菜单导致组件卸载也不再丢失；改为 prop + emit，仍不跨浏览器重启持久化；473 前端用例 + typecheck/build 全绿） |
 | M32 取消收藏二次确认 | 已完成（三处取消入口统一走 ConfirmAction 确认框，显示任务全名 + 说明；confirmRequest 加 UnfavoriteRequest + createUnfavoriteRequest TDD 红→绿；新增收藏仍即时；475 前端用例 + typecheck/build 全绿） |
+| M33 创建任务 MCP 工具 | 已完成（0.16.0：新增 `create_job` 工具（`control`/`write`），复用 `CreateJob` 支持 freestyle/pipeline 与文件夹内创建；pipeline 缺 script 在 MCP 层拒绝，只读连接二次拦截；`kind` 以 enum 约束；manifest 白名单与后端工具面一致性钉住，后端全量用例红→绿） |
+| M34 MCP 任务创建闭环 | 已完成（0.16.0 同版本追加：真机实测「参考已有任务建新任务」暴露三个缺口后闭环——`get_job_config`（inspect/read，返回 config.xml 原文供 AI 复刻脚本与参数）、`add_job_to_view`（control/write，追加 ListView jobNames，幂等 no-op，非 ListView 拒绝）、`create_job` 支持 freestyle 参数定义（string/bool/choice，重名与非法默认值拒绝）；pipeline 带 params 在 MCP 层拒绝；13 个工具，后端全量红→绿） |
+| M35 任务配置分页读取 | 已完成（0.16.0 同版本追加：`get_job_config` 支持 `start`/`maxChars` 分页——按字符（rune）切片、换行优先落点、默认 8000 上限 16000，首行 `[CONFIG META]` 元信息（totalChars/start/end/nextStart/truncated）；新增只读工具 `get_job_script`（XML 解析提取 `<definition>/<script>`，实体只解一次，`[SCRIPT META]` 同款分页；非 Pipeline 报 `no pipeline script`）；分页边界表驱动 + nextStart 循环拼接逐字符 round-trip 用例；14 个工具，后端全量红→绿） |
+| M36 任务配置更新与删除 | 已完成（0.16.0 同版本追加：`update_job_config`（control/write）复用 `UpdateJob`/`PatchPipelineScript` 局部改写——script 只换 `<definition>/<script>`、description 只换顶层 `<description>`，其余节点与 XML 声明原样、实体单次转义；返回 `{updated:true,job,scriptChars}`；`delete_job`（control/full）返回 `{deleted:true}`；404 统一 `not_found: job "<name>" not found`；空 script 拒绝、description 空串可清空；16 个工具，后端全量红→绿） |
+| M37 MCP 安全加固 | 已完成（0.16.0 同版本追加：GET 只允许同源重定向（跨源返回 `refusing cross-origin redirect`，`mapTransportError` 保留 APIError）；`getRaw` 超 8 MiB 从静默截断改为 `response too large` 明确报错；`create_job`/`update_job_config` 的 `script` 上限 2 MiB（`invalid_params`）；README 补写工具副作用、只读敏感数据与 lifecycle 信任边界警示；后端全量红→绿） |
+| M38 Git 参数下拉与 403 提示 | 已完成（0.17.0，Issue #24/#25：识别 `GitParameterDefinition`，调用 `descriptorByName/.../fillValueItems` 拉取分支/标签选项（只读连接可用、60s 会话缓存、失败保留参数级 `optionsError` 并回退文本框）；GET/下载 403 归为 `forbidden_read` 并新增中英文案，POST 仍保留 CSRF 提示；后端 + 前端测试红→绿） |
 
-> 0.15.0 为当前对外版本号；M14–M18b 的内部迭代号（0.11.0–0.16.1）不再对外使用，逐版本验收记录见 [`docs/test-evidence.md`](./docs/test-evidence.md)。
+> 0.17.0 为当前对外版本号；M14–M18b 的内部迭代号（0.11.0–0.16.1）不再对外使用，逐版本验收记录见 [`docs/test-evidence.md`](./docs/test-evidence.md)。
 
 > 任务列表已按 Jenkins 原生 Views 分组：顶部 Tab 切换视图，视图内分「文件夹 / 任务」两组。
 > Tab 溢出时左右箭头滚动，当前视图自动居中；打开视图自动选中首个任务；左栏宽 320px。

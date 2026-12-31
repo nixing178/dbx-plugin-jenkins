@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	userAgent   = "dbx-jenkins-plugin/0.15.0"
+	userAgent   = "dbx-jenkins-plugin/0.17.0"
 	maxJSONBody = 8 << 20
 )
 
@@ -124,6 +124,20 @@ func NewClient(cfg Config) (*Client, error) {
 		Transport: transport,
 		Jar:       jar,
 		Timeout:   timeout,
+		// 只允许同源重定向：恶意/失陷的 Jenkins 不能把 GET 引导到任意内网主机。
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return &APIError{Kind: ErrRequest, Message: "stopped after 10 redirects"}
+			}
+			origin := via[0].URL
+			if req.URL.Scheme != origin.Scheme || req.URL.Host != origin.Host {
+				return &APIError{
+					Kind:    ErrRequest,
+					Message: fmt.Sprintf("refusing cross-origin redirect to %s://%s", req.URL.Scheme, req.URL.Host),
+				}
+			}
+			return nil
+		},
 	}
 	// Jenkins 的 doDelete / doRename / stop / cancelItem 成功时返回 302。
 	// 写操作不跟随重定向，否则会被带到目标页面，把 404 误判成失败。
@@ -189,7 +203,7 @@ func (c *Client) Get(ctx context.Context, path string, out any) error {
 		return &APIError{Kind: ErrNetwork, Message: "cannot read Jenkins response"}
 	}
 	if response.StatusCode >= 400 {
-		return newAPIError(response.StatusCode, data)
+		return newReadAPIError(response.StatusCode, data)
 	}
 	if out == nil {
 		return nil
@@ -227,9 +241,15 @@ func (c *Client) getRaw(ctx context.Context, path, accept string, allowedErrorSt
 	}
 	defer response.Body.Close()
 
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxJSONBody))
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxJSONBody+1))
 	if err != nil {
 		return nil, &APIError{Kind: ErrNetwork, Message: "cannot read Jenkins response"}
+	}
+	if len(data) > maxJSONBody {
+		return nil, &APIError{
+			Kind:    ErrRequest,
+			Message: fmt.Sprintf("response too large: exceeds %d MiB limit", maxJSONBody>>20),
+		}
 	}
 	if response.StatusCode >= 400 {
 		for _, allowed := range allowedErrorStatuses {
@@ -237,7 +257,7 @@ func (c *Client) getRaw(ctx context.Context, path, accept string, allowedErrorSt
 				return data, nil
 			}
 		}
-		return nil, newAPIError(response.StatusCode, data)
+		return nil, newReadAPIError(response.StatusCode, data)
 	}
 	return data, nil
 }
@@ -263,7 +283,12 @@ func (c *Client) post(ctx context.Context, path, contentType string, body []byte
 	if c.readOnly {
 		return nil, &APIError{Kind: ErrReadOnly, Message: "connection is in read-only mode"}
 	}
+	return c.postRaw(ctx, path, contentType, body)
+}
 
+// postRaw 执行带 CSRF crumb 的 POST，不检查只读标记。
+// 只允许 Jenkins 中语义为「读取选项」的 POST 端点调用（如 Git Parameter fillValueItems）。
+func (c *Client) postRaw(ctx context.Context, path, contentType string, body []byte) (*Response, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		crumb, err := c.ensureCrumb(ctx)
 		if err != nil {
@@ -446,6 +471,15 @@ func isStaleCrumb(body []byte) bool {
 		(strings.Contains(text, "crumb") && strings.Contains(text, "invalid"))
 }
 
+// newReadAPIError 标记只读请求的错误：GET 不经过 CSRF crumb，403 只表示缺少读权限。
+func newReadAPIError(status int, body []byte) *APIError {
+	apiErr := newAPIError(status, body)
+	if status == http.StatusForbidden {
+		apiErr.Kind = ErrForbiddenRead
+	}
+	return apiErr
+}
+
 func newAPIError(status int, body []byte) *APIError {
 	kind := ErrRequest
 	switch {
@@ -548,6 +582,10 @@ func looksLikeHTML(text string) bool {
 }
 
 func mapTransportError(err error) error {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		return apiErr
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return &APIError{Kind: ErrTimeout, Message: "Jenkins request timed out"}
 	}

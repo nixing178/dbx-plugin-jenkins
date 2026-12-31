@@ -3,9 +3,9 @@
   "manifest_version": 1,
   "id": "io.github.nixing178.jenkins",
   "name": "Jenkins Console",
-  "version": "0.15.0",
+  "version": "0.17.0",
   "publisher": "nixing178",
-  "description": "Manage Jenkins jobs, builds, console output, queue and nodes inside DBX.",
+  "description": "Manage Jenkins jobs, views, builds, console output, queue and nodes inside DBX, with MCP tools for AI clients.",
   "source": "https://github.com/nixing178/dbx-plugin-jenkins",
   "homepage": "https://github.com/nixing178/dbx-plugin-jenkins",
   "icon": "assets/plugin.svg",
@@ -150,35 +150,41 @@
       "type": "workbench",
       "id": "io.github.nixing178.jenkins.workbench",
       "label": "Jenkins Console",
-      "description": "Browse jobs, builds, console output, queue and nodes of a Jenkins controller.",
+      "description": "Browse and manage jobs, views, builds, console output, queue and nodes of a Jenkins controller.",
       "icon": "assets/plugin.svg"
     },
     {
       "type": "mcp",
       "id": "io.github.nixing178.jenkins.mcp",
-      "description": "Jenkins jobs, builds, console logs, queue and nodes tools.",
+      "description": "Jenkins jobs, configs, scripts, views, builds, console logs, queue and nodes tools.",
       "ai_tools": true,
       "external_tools": true,
       "toolsets": [
         {
           "id": "inspect",
           "title": "Inspect",
-          "description": "Read-only queries: jobs, builds, console logs, queue and nodes."
+          "description": "Read-only queries: jobs, builds, console logs, job config, queue and nodes."
         },
         {
           "id": "control",
           "title": "Control",
-          "description": "Trigger, stop and cancel Jenkins builds; requires build permissions."
+          "description": "Create, update and delete Jenkins jobs, add them to views; trigger, stop and cancel builds; requires write permissions."
         }
       ],
       "tools": {
         "list_jobs": { "toolset": "inspect", "access": "read" },
         "get_job": { "toolset": "inspect", "access": "read" },
+        "get_job_config": { "toolset": "inspect", "access": "read" },
+        "get_job_script": { "toolset": "inspect", "access": "read" },
         "list_builds": { "toolset": "inspect", "access": "read" },
         "get_build": { "toolset": "inspect", "access": "read" },
         "get_console_log": { "toolset": "inspect", "access": "read" },
         "list_queue": { "toolset": "inspect", "access": "read" },
         "list_nodes": { "toolset": "inspect", "access": "read" },
+        "create_job": { "toolset": "control", "access": "write" },
+        "update_job_config": { "toolset": "control", "access": "write" },
+        "delete_job": { "toolset": "control", "access": "full" },
+        "add_job_to_view": { "toolset": "control", "access": "write" },
         "trigger_build": { "toolset": "control", "access": "write" },
         "stop_build": { "toolset": "control", "access": "full" },
         "cancel_queue_item": { "toolset": "control", "access": "write" }
@@ -188,7 +194,7 @@
   "localizations": {
     "en": {
       "name": "Jenkins Console",
-      "description": "Manage Jenkins jobs, builds, console output, queue and nodes inside DBX.",
+      "description": "Manage Jenkins jobs, views, builds, console output, queue and nodes inside DBX, with MCP tools for AI clients.",
       "contributions": {
         "io.github.nixing178.jenkins.connection": {
           "label": "Jenkins",
@@ -232,7 +238,7 @@
     },
     "zh-CN": {
       "name": "Jenkins 管理台",
-      "description": "在 DBX 内管理 Jenkins 任务、构建、控制台日志、队列与节点。",
+      "description": "在 DBX 内管理 Jenkins 任务、视图、构建、控制台日志、队列与节点，并向 AI 客户端开放 MCP 工具。",
       "contributions": {
         "io.github.nixing178.jenkins.connection": {
           "label": "Jenkins 连接",
@@ -267,7 +273,7 @@
         },
         "io.github.nixing178.jenkins.workbench": {
           "label": "Jenkins 管理台",
-          "description": "浏览 Jenkins 的任务、构建、控制台日志、队列与节点。"
+          "description": "浏览并管理 Jenkins 的任务、视图、构建、控制台日志、队列与节点。"
         }
       }
     }

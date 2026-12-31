@@ -619,3 +619,104 @@ func newConfigServer(t *testing.T, handle http.HandlerFunc) *httptest.Server {
 	mux.HandleFunc("/", handle)
 	return httptest.NewServer(mux)
 }
+
+func TestCreateJobFreestyleWithParams(t *testing.T) {
+	var gotBody string
+	server := newConfigServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/createItem" {
+			http.NotFound(w, r)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		gotBody = string(body)
+		w.WriteHeader(http.StatusOK)
+	})
+	defer server.Close()
+
+	client := newTestClient(t, server.URL, false)
+	_, err := client.CreateJobWithParams(
+		context.Background(), "", "demo", JobKindFreeStyle, "", "",
+		[]JobParam{
+			{Name: "BRANCH", Type: "string", Description: "build branch", Default: "main"},
+			{Name: "SKIP_BUILD", Type: "bool", Default: "true"},
+			{Name: "ENV", Type: "choice", Choices: []string{"test", "prod"}},
+		},
+	)
+	if err != nil {
+		t.Fatalf("CreateJobWithParams() error = %v", err)
+	}
+	for _, want := range []string{
+		"<hudson.model.ParametersDefinitionProperty>",
+		"<hudson.model.StringParameterDefinition>",
+		"<name>BRANCH</name>",
+		"<description>build branch</description>",
+		"<defaultValue>main</defaultValue>",
+		"<hudson.model.BooleanParameterDefinition>",
+		"<name>SKIP_BUILD</name>",
+		"<defaultValue>true</defaultValue>",
+		"<hudson.model.ChoiceParameterDefinition>",
+		"<name>ENV</name>",
+		"<string>test</string>",
+		"<string>prod</string>",
+	} {
+		if !strings.Contains(gotBody, want) {
+			t.Errorf("body missing %s: %s", want, gotBody)
+		}
+	}
+	if strings.Contains(gotBody, "<properties/>") {
+		t.Errorf("params must replace the empty properties block: %s", gotBody)
+	}
+}
+
+func TestCreateJobParamsValidation(t *testing.T) {
+	var calls atomic.Int32
+	server := newConfigServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusOK)
+	})
+	defer server.Close()
+
+	client := newTestClient(t, server.URL, false)
+	ctx := context.Background()
+
+	for _, test := range []struct {
+		name   string
+		kind   JobKind
+		params []JobParam
+	}{
+		{name: "unknown type", kind: JobKindFreeStyle, params: []JobParam{{Name: "A", Type: "secret"}}},
+		{name: "choice without choices", kind: JobKindFreeStyle, params: []JobParam{{Name: "A", Type: "choice"}}},
+		{name: "bool default invalid", kind: JobKindFreeStyle, params: []JobParam{{Name: "A", Type: "bool", Default: "yes"}}},
+		{name: "duplicate names", kind: JobKindFreeStyle, params: []JobParam{{Name: "A"}, {Name: "A"}}},
+		{name: "empty name", kind: JobKindFreeStyle, params: []JobParam{{Name: " "}}},
+		{name: "pipeline with params", kind: JobKindPipeline, params: []JobParam{{Name: "A"}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := client.CreateJobWithParams(ctx, "", "demo", test.kind, "", "", test.params)
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || apiErr.Kind != ErrInvalidConfig {
+				t.Fatalf("error = %v, want invalid_config", err)
+			}
+		})
+	}
+	if calls.Load() != 0 {
+		t.Errorf("server calls = %d, want 0", calls.Load())
+	}
+}
+
+func TestGetJobConfigRejectsOversizedBody(t *testing.T) {
+	server := newConfigServer(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, strings.Repeat("a", maxJSONBody+1))
+	})
+	defer server.Close()
+
+	client := newTestClient(t, server.URL, true)
+	_, err := client.GetJobConfig(context.Background(), "demo")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("error = %v, want APIError for oversized config", err)
+	}
+	if !strings.Contains(apiErr.Message, "too large") {
+		t.Errorf("message = %q, want size limit error", apiErr.Message)
+	}
+}

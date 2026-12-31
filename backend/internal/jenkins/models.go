@@ -37,8 +37,11 @@ type ParameterDefinition struct {
 	DefaultValue string   `json:"defaultValue"`
 	Choices      []string `json:"choices"`
 	// MultiSelect 对应 uno-choice 的复选框/多选列表，值按逗号拼接。
-	MultiSelect          bool     `json:"multiSelect"`
-	Dynamic              bool     `json:"dynamic,omitempty"`
+	MultiSelect bool `json:"multiSelect"`
+	Dynamic     bool `json:"dynamic,omitempty"`
+	// GitOption 标记 git-parameter 插件的分支/标签参数：选项需另行调用 Jenkins 接口拉取。
+	GitOption            bool     `json:"gitOption,omitempty"`
+	OptionsError         string   `json:"optionsError,omitempty"`
 	ReferencedParameters []string `json:"referencedParameters,omitempty"`
 	SelectedValues       []string `json:"selectedValues,omitempty"`
 	DisabledChoices      []string `json:"disabledChoices,omitempty"`
