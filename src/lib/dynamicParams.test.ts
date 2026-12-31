@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ParameterDefinition } from "../types";
-import { changedReferencedParameters, hasDynamicParameters, reconcileParameterValues } from "./dynamicParams";
+import { changedReferencedParameters, hasRemoteOptions, reconcileParameterValues } from "./dynamicParams";
 
 function parameter(overrides: Partial<ParameterDefinition>): ParameterDefinition {
   return {
@@ -13,9 +13,37 @@ function parameter(overrides: Partial<ParameterDefinition>): ParameterDefinition
 }
 
 describe("dynamic parameter options", () => {
-  it("detects only parameters marked dynamic by Jenkins", () => {
-    expect(hasDynamicParameters([parameter({ name: "ENV", choices: ["dev"] })])).toBe(false);
-    expect(hasDynamicParameters([parameter({ dynamic: true })])).toBe(true);
+  it("detects parameters that need remote option loading", () => {
+    expect(hasRemoteOptions([parameter({ name: "ENV", choices: ["dev"] })])).toBe(false);
+    expect(hasRemoteOptions([parameter({ dynamic: true })])).toBe(true);
+    expect(hasRemoteOptions([parameter({ name: "Branch", gitOption: true })])).toBe(true);
+  });
+
+  it("reconciles git parameter choices like a select", () => {
+    const result = reconcileParameterValues(
+      [parameter({
+        name: "Branch",
+        type: "GitParameterDefinition",
+        gitOption: true,
+        choices: ["origin/master", "origin/dev"],
+      })],
+      { Branch: "*/master" },
+    );
+    expect(result.Branch).toBe("origin/master");
+  });
+
+  it("preserves a git parameter value when choices could not be loaded", () => {
+    const result = reconcileParameterValues(
+      [parameter({
+        name: "Branch",
+        type: "GitParameterDefinition",
+        gitOption: true,
+        choices: [],
+        optionsError: "No repository configured",
+      })],
+      { Branch: "*/master" },
+    );
+    expect(result.Branch).toBe("*/master");
   });
 
   it("keeps a valid branch selection", () => {

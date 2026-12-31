@@ -96,7 +96,7 @@ func (c *Client) saveConsoleWithProgress(
 
 	if response.StatusCode >= 400 {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, 8192))
-		return nil, newAPIError(response.StatusCode, body)
+		return nil, newReadAPIError(response.StatusCode, body)
 	}
 
 	total := response.ContentLength
@@ -148,7 +148,7 @@ func (c *Client) GetConsole(ctx context.Context, fullName string, number int, st
 		body = body[:maxConsoleChunk]
 	}
 	if response.StatusCode >= 400 {
-		return nil, newAPIError(response.StatusCode, body)
+		return nil, newReadAPIError(response.StatusCode, body)
 	}
 
 	nextStart := start + int64(len(body))

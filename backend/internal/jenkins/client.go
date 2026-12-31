@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	userAgent   = "dbx-jenkins-plugin/0.16.0"
+	userAgent   = "dbx-jenkins-plugin/0.17.0"
 	maxJSONBody = 8 << 20
 )
 
@@ -203,7 +203,7 @@ func (c *Client) Get(ctx context.Context, path string, out any) error {
 		return &APIError{Kind: ErrNetwork, Message: "cannot read Jenkins response"}
 	}
 	if response.StatusCode >= 400 {
-		return newAPIError(response.StatusCode, data)
+		return newReadAPIError(response.StatusCode, data)
 	}
 	if out == nil {
 		return nil
@@ -257,7 +257,7 @@ func (c *Client) getRaw(ctx context.Context, path, accept string, allowedErrorSt
 				return data, nil
 			}
 		}
-		return nil, newAPIError(response.StatusCode, data)
+		return nil, newReadAPIError(response.StatusCode, data)
 	}
 	return data, nil
 }
@@ -283,7 +283,12 @@ func (c *Client) post(ctx context.Context, path, contentType string, body []byte
 	if c.readOnly {
 		return nil, &APIError{Kind: ErrReadOnly, Message: "connection is in read-only mode"}
 	}
+	return c.postRaw(ctx, path, contentType, body)
+}
 
+// postRaw 执行带 CSRF crumb 的 POST，不检查只读标记。
+// 只允许 Jenkins 中语义为「读取选项」的 POST 端点调用（如 Git Parameter fillValueItems）。
+func (c *Client) postRaw(ctx context.Context, path, contentType string, body []byte) (*Response, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		crumb, err := c.ensureCrumb(ctx)
 		if err != nil {
@@ -464,6 +469,15 @@ func isStaleCrumb(body []byte) bool {
 	text := strings.ToLower(string(body))
 	return strings.Contains(text, "no valid crumb") ||
 		(strings.Contains(text, "crumb") && strings.Contains(text, "invalid"))
+}
+
+// newReadAPIError 标记只读请求的错误：GET 不经过 CSRF crumb，403 只表示缺少读权限。
+func newReadAPIError(status int, body []byte) *APIError {
+	apiErr := newAPIError(status, body)
+	if status == http.StatusForbidden {
+		apiErr.Kind = ErrForbiddenRead
+	}
+	return apiErr
 }
 
 func newAPIError(status int, body []byte) *APIError {

@@ -242,7 +242,7 @@ func TestGetMapsHTTPErrors(t *testing.T) {
 		kind   ErrorKind
 	}{
 		{path: "/status/401", status: http.StatusUnauthorized, kind: ErrUnauthorized},
-		{path: "/status/403", status: http.StatusForbidden, kind: ErrForbidden},
+		{path: "/status/403", status: http.StatusForbidden, kind: ErrorKind("forbidden_read")},
 		{path: "/status/404", status: http.StatusNotFound, kind: ErrNotFound},
 		{path: "/status/500", status: http.StatusInternalServerError, kind: ErrServer},
 	}

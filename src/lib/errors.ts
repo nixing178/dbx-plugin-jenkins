@@ -3,6 +3,7 @@ export type UiLocale = "zh" | "en";
 const zh: Record<string, string> = {
   unauthorized: "认证失败，请检查用户名与 API Token",
   forbidden: "权限不足，或 CSRF crumb 被拒绝",
+  forbidden_read: "当前账号没有读取 Jenkins 的权限，请检查 Jenkins 授权（Overall/Read）或连接凭据",
   not_found: "Jenkins 地址、上下文路径或资源不存在",
   timeout: "连接 Jenkins 超时",
   network: "无法访问 Jenkins，请检查网络与证书",
@@ -19,6 +20,7 @@ const zh: Record<string, string> = {
 const en: Record<string, string> = {
   unauthorized: "Authentication failed. Check the username and API token.",
   forbidden: "Permission denied, or the CSRF crumb was rejected.",
+  forbidden_read: "The current account cannot read Jenkins. Check Overall/Read permissions and the connection credentials.",
   not_found: "Jenkins URL, context path, or resource was not found.",
   timeout: "Connecting to Jenkins timed out.",
   network: "Cannot reach Jenkins. Check the network and TLS certificate.",

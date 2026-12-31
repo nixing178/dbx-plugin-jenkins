@@ -3,7 +3,7 @@
 在 DBX 内管理 Jenkins 任务、视图、构建、控制台日志、队列与节点，并向 AI 客户端开放 MCP 工具。
 
 - 插件 ID：`io.github.nixing178.jenkins`
-- 当前版本：`0.16.0`（「收藏」功能完整版：按视图分组、组/组内两级拖拽排序、任务名搜索、分组折叠、就地构建参数框、批量添加、取消收藏二次确认；按连接隔离、sidecar 本地持久化、断线可用；全部 16 个 Jenkins MCP 工具声明宿主注入的 `connectionId`，支持按连接授权，外部 MCP 可分页读取配置与脚本、创建/更新/删除任务（freestyle 可带参数定义）并挂进视图；「正在执行」菜单展示占用中的执行器槽位与进度、5s 常驻刷新；修复刚启动任务被误判为「收尾中」；支持 Active Choices 级联参数、外部 MCP、构建详情参数、API Token 与用户名密码、制品下载与归档配置、控制台日志全量导出）
+- 当前版本：`0.17.0`（Git Parameter「分支或标签」参数下拉（失败回退文本框并提示）、GET 403 单独提示缺少读权限；「收藏」功能完整版：按视图分组、组/组内两级拖拽排序、任务名搜索、分组折叠、就地构建参数框、批量添加、取消收藏二次确认；按连接隔离、sidecar 本地持久化、断线可用；全部 16 个 Jenkins MCP 工具声明宿主注入的 `connectionId`，支持按连接授权，外部 MCP 可分页读取配置与脚本、创建/更新/删除任务（freestyle 可带参数定义）并挂进视图；「正在执行」菜单展示占用中的执行器槽位与进度、5s 常驻刷新；修复刚启动任务被误判为「收尾中」；支持 Active Choices 级联参数、外部 MCP、构建详情参数、API Token 与用户名密码、制品下载与归档配置、控制台日志全量导出）
 - 形态：Go Sidecar + Vue3 静态工作台
 - 许可证：Apache-2.0
 
@@ -443,8 +443,9 @@ manifest 里 `mcp.external_tools: true` 并逐工具声明 `access` 后，上述
 | M35 任务配置分页读取 | 已完成（0.16.0 同版本追加：`get_job_config` 支持 `start`/`maxChars` 分页——按字符（rune）切片、换行优先落点、默认 8000 上限 16000，首行 `[CONFIG META]` 元信息（totalChars/start/end/nextStart/truncated）；新增只读工具 `get_job_script`（XML 解析提取 `<definition>/<script>`，实体只解一次，`[SCRIPT META]` 同款分页；非 Pipeline 报 `no pipeline script`）；分页边界表驱动 + nextStart 循环拼接逐字符 round-trip 用例；14 个工具，后端全量红→绿） |
 | M36 任务配置更新与删除 | 已完成（0.16.0 同版本追加：`update_job_config`（control/write）复用 `UpdateJob`/`PatchPipelineScript` 局部改写——script 只换 `<definition>/<script>`、description 只换顶层 `<description>`，其余节点与 XML 声明原样、实体单次转义；返回 `{updated:true,job,scriptChars}`；`delete_job`（control/full）返回 `{deleted:true}`；404 统一 `not_found: job "<name>" not found`；空 script 拒绝、description 空串可清空；16 个工具，后端全量红→绿） |
 | M37 MCP 安全加固 | 已完成（0.16.0 同版本追加：GET 只允许同源重定向（跨源返回 `refusing cross-origin redirect`，`mapTransportError` 保留 APIError）；`getRaw` 超 8 MiB 从静默截断改为 `response too large` 明确报错；`create_job`/`update_job_config` 的 `script` 上限 2 MiB（`invalid_params`）；README 补写工具副作用、只读敏感数据与 lifecycle 信任边界警示；后端全量红→绿） |
+| M38 Git 参数下拉与 403 提示 | 已完成（0.17.0，Issue #24/#25：识别 `GitParameterDefinition`，调用 `descriptorByName/.../fillValueItems` 拉取分支/标签选项（只读连接可用、60s 会话缓存、失败保留参数级 `optionsError` 并回退文本框）；GET/下载 403 归为 `forbidden_read` 并新增中英文案，POST 仍保留 CSRF 提示；后端 + 前端测试红→绿） |
 
-> 0.16.0 为当前对外版本号；M14–M18b 的内部迭代号（0.11.0–0.16.1）不再对外使用，逐版本验收记录见 [`docs/test-evidence.md`](./docs/test-evidence.md)。
+> 0.17.0 为当前对外版本号；M14–M18b 的内部迭代号（0.11.0–0.16.1）不再对外使用，逐版本验收记录见 [`docs/test-evidence.md`](./docs/test-evidence.md)。
 
 > 任务列表已按 Jenkins 原生 Views 分组：顶部 Tab 切换视图，视图内分「文件夹 / 任务」两组。
 > Tab 溢出时左右箭头滚动，当前视图自动居中；打开视图自动选中首个任务；左栏宽 320px。
