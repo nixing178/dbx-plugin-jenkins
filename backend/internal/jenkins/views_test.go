@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -112,6 +113,113 @@ func TestGetViewJobsEmpty(t *testing.T) {
 	var apiErr *APIError
 	if !errors.As(err, &apiErr) || apiErr.Kind != ErrInvalidConfig {
 		t.Fatalf("error = %v, want invalid_config", err)
+	}
+	if calls.Load() != 0 {
+		t.Errorf("server calls = %d, want 0", calls.Load())
+	}
+}
+
+const listViewFixture = `<?xml version='1.1' encoding='UTF-8'?>
+<hudson.model.ListView>
+  <name>Builds</name>
+  <description>Build jobs</description>
+  <jobNames>
+    <string>demo</string>
+  </jobNames>
+  <columns>
+    <hudson.views.StatusColumn/>
+    <hudson.views.JobColumn/>
+  </columns>
+  <includeRegex></includeRegex>
+  <recurse>false</recurse>
+</hudson.model.ListView>`
+
+func TestAddJobToView(t *testing.T) {
+	var (
+		saves []string
+		calls atomic.Int32
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/view/Builds/config.xml" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodPost {
+			calls.Add(1)
+			body, _ := io.ReadAll(r.Body)
+			saves = append(saves, string(body))
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		fmt.Fprint(w, listViewFixture)
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, server.URL, false)
+	ctx := context.Background()
+
+	added, err := client.AddJobToView(ctx, "Builds", "team/api")
+	if err != nil {
+		t.Fatalf("AddJobToView() error = %v", err)
+	}
+	if !added {
+		t.Error("added = false, want true")
+	}
+	if calls.Load() != 1 || len(saves) != 1 {
+		t.Fatalf("saves = %d, want 1", calls.Load())
+	}
+	if !strings.Contains(saves[0], "<string>team/api</string>") {
+		t.Errorf("saved XML missing appended job: %s", saves[0])
+	}
+	if !strings.Contains(saves[0], "<string>demo</string>") {
+		t.Errorf("saved XML must keep existing jobs: %s", saves[0])
+	}
+
+	added, err = client.AddJobToView(ctx, "Builds", "demo")
+	if err != nil {
+		t.Fatalf("AddJobToView(existing) error = %v", err)
+	}
+	if added {
+		t.Error("added = true, want false no-op for existing job")
+	}
+	if calls.Load() != 1 {
+		t.Errorf("saves = %d, want still 1 (no-op must not write)", calls.Load())
+	}
+}
+
+func TestAddJobToViewRejectsNonListView(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<?xml version='1.1' encoding='UTF-8'?>
+<hudson.model.AllView>
+  <name>All</name>
+</hudson.model.AllView>`)
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, server.URL, false)
+	_, err := client.AddJobToView(context.Background(), "All", "demo")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Kind != ErrInvalidConfig {
+		t.Fatalf("error = %v, want invalid_config", err)
+	}
+}
+
+func TestAddJobToViewRespectsReadOnly(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		fmt.Fprint(w, listViewFixture)
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, server.URL, true)
+	added, err := client.AddJobToView(context.Background(), "Builds", "team/api")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.Kind != ErrReadOnly {
+		t.Fatalf("error = %v, want read_only", err)
+	}
+	if added {
+		t.Error("added = true, want false on read-only")
 	}
 	if calls.Load() != 0 {
 		t.Errorf("server calls = %d, want 0", calls.Load())

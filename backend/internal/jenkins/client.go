@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	userAgent   = "dbx-jenkins-plugin/0.15.0"
+	userAgent   = "dbx-jenkins-plugin/0.16.0"
 	maxJSONBody = 8 << 20
 )
 
@@ -124,6 +124,20 @@ func NewClient(cfg Config) (*Client, error) {
 		Transport: transport,
 		Jar:       jar,
 		Timeout:   timeout,
+		// 只允许同源重定向：恶意/失陷的 Jenkins 不能把 GET 引导到任意内网主机。
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return &APIError{Kind: ErrRequest, Message: "stopped after 10 redirects"}
+			}
+			origin := via[0].URL
+			if req.URL.Scheme != origin.Scheme || req.URL.Host != origin.Host {
+				return &APIError{
+					Kind:    ErrRequest,
+					Message: fmt.Sprintf("refusing cross-origin redirect to %s://%s", req.URL.Scheme, req.URL.Host),
+				}
+			}
+			return nil
+		},
 	}
 	// Jenkins 的 doDelete / doRename / stop / cancelItem 成功时返回 302。
 	// 写操作不跟随重定向，否则会被带到目标页面，把 404 误判成失败。
@@ -227,9 +241,15 @@ func (c *Client) getRaw(ctx context.Context, path, accept string, allowedErrorSt
 	}
 	defer response.Body.Close()
 
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxJSONBody))
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxJSONBody+1))
 	if err != nil {
 		return nil, &APIError{Kind: ErrNetwork, Message: "cannot read Jenkins response"}
+	}
+	if len(data) > maxJSONBody {
+		return nil, &APIError{
+			Kind:    ErrRequest,
+			Message: fmt.Sprintf("response too large: exceeds %d MiB limit", maxJSONBody>>20),
+		}
 	}
 	if response.StatusCode >= 400 {
 		for _, allowed := range allowedErrorStatuses {
@@ -548,6 +568,10 @@ func looksLikeHTML(text string) bool {
 }
 
 func mapTransportError(err error) error {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) {
+		return apiErr
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return &APIError{Kind: ErrTimeout, Message: "Jenkins request timed out"}
 	}

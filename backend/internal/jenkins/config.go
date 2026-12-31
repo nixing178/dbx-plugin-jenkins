@@ -117,6 +117,20 @@ func (c *Client) CreateJob(
 	kind JobKind,
 	description, script string,
 ) (string, error) {
+	return c.CreateJobWithParams(ctx, folder, name, kind, description, script, nil)
+}
+
+// CreateJobWithParams 在指定文件夹下新建任务；freestyle 可携带构建参数定义。
+func (c *Client) CreateJobWithParams(
+	ctx context.Context,
+	folder, name string,
+	kind JobKind,
+	description, script string,
+	params []JobParam,
+) (string, error) {
+	if err := validateJobParams(kind, params); err != nil {
+		return "", err
+	}
 	if err := ValidateName(name); err != nil {
 		return "", err
 	}
@@ -124,7 +138,7 @@ func (c *Client) CreateJob(
 	var xmlText string
 	switch kind {
 	case JobKindFreeStyle:
-		xmlText = freeStyleConfigXML(description)
+		xmlText = freeStyleConfigXML(description, params)
 	case JobKindPipeline:
 		xmlText = pipelineConfigXML(description, script)
 	default:
@@ -285,12 +299,117 @@ func listViewColumns() []map[string]string {
 	return columns
 }
 
-func freeStyleConfigXML(description string) string {
+// JobParam 描述新建 freestyle 任务时的一个构建参数。
+type JobParam struct {
+	Name        string   `json:"name"`
+	Type        string   `json:"type"`                // string | bool | choice，缺省 string
+	Description string   `json:"description,omitempty"`
+	Default     string   `json:"default,omitempty"`   // bool 取 "true"/"false"
+	Choices     []string `json:"choices,omitempty"`   // choice 必填，第一项即默认值
+}
+
+// validateJobParams 校验创建参数：类型枚举、choice 必带选项、bool 默认值合法、名称唯一。
+// pipeline 的参数写在脚本里，带 params 直接拒绝，避免调用方以为参数被静默收下。
+func validateJobParams(kind JobKind, params []JobParam) error {
+	if kind == JobKindPipeline {
+		if len(params) > 0 {
+			return &APIError{
+				Kind:    ErrInvalidConfig,
+				Message: "pipeline parameters must be defined in the script's parameters block",
+			}
+		}
+		return nil
+	}
+	seen := map[string]bool{}
+	for _, param := range params {
+		name := strings.TrimSpace(param.Name)
+		if name == "" {
+			return &APIError{Kind: ErrInvalidConfig, Message: "parameter name is required"}
+		}
+		if seen[name] {
+			return &APIError{Kind: ErrInvalidConfig, Message: fmt.Sprintf("duplicate parameter name %q", name)}
+		}
+		seen[name] = true
+		switch param.Type {
+		case "", "string":
+		case "bool":
+			if param.Default != "" &&
+				!strings.EqualFold(param.Default, "true") && !strings.EqualFold(param.Default, "false") {
+				return &APIError{
+					Kind:    ErrInvalidConfig,
+					Message: fmt.Sprintf("parameter %q: bool default must be \"true\" or \"false\"", name),
+				}
+			}
+		case "choice":
+			if len(param.Choices) == 0 {
+				return &APIError{
+					Kind:    ErrInvalidConfig,
+					Message: fmt.Sprintf("parameter %q: choice requires at least one option", name),
+				}
+			}
+		default:
+			return &APIError{
+				Kind:    ErrInvalidConfig,
+				Message: fmt.Sprintf("unsupported parameter type %q", param.Type),
+			}
+		}
+	}
+	return nil
+}
+
+// freestylePropertiesXML 生成 <properties> 段；无参数时保持空属性节点。
+func freestylePropertiesXML(params []JobParam) string {
+	if len(params) == 0 {
+		return "\n  <properties/>"
+	}
+	var builder strings.Builder
+	builder.WriteString("\n  <properties>\n    <hudson.model.ParametersDefinitionProperty>\n      <parameterDefinitions>\n")
+	for _, param := range params {
+		name := escapeXMLText(param.Name)
+		description := escapeXMLText(param.Description)
+		switch param.Type {
+		case "bool":
+			builder.WriteString("        <hudson.model.BooleanParameterDefinition>\n")
+			builder.WriteString("          <name>" + name + "</name>\n")
+			builder.WriteString("          <description>" + description + "</description>\n")
+			builder.WriteString("          <defaultValue>" + boolXMLValue(param.Default) + "</defaultValue>\n")
+			builder.WriteString("        </hudson.model.BooleanParameterDefinition>\n")
+		case "choice":
+			builder.WriteString("        <hudson.model.ChoiceParameterDefinition>\n")
+			builder.WriteString("          <name>" + name + "</name>\n")
+			builder.WriteString("          <description>" + description + "</description>\n")
+			builder.WriteString("          <choices class=\"java.util.Arrays$ArrayList\">\n")
+			builder.WriteString("            <a class=\"string-array\">\n")
+			for _, choice := range param.Choices {
+				builder.WriteString("              <string>" + escapeXMLText(choice) + "</string>\n")
+			}
+			builder.WriteString("            </a>\n          </choices>\n")
+			builder.WriteString("        </hudson.model.ChoiceParameterDefinition>\n")
+		default:
+			builder.WriteString("        <hudson.model.StringParameterDefinition>\n")
+			builder.WriteString("          <name>" + name + "</name>\n")
+			builder.WriteString("          <description>" + description + "</description>\n")
+			builder.WriteString("          <defaultValue>" + escapeXMLText(param.Default) + "</defaultValue>\n")
+			builder.WriteString("          <trim>false</trim>\n")
+			builder.WriteString("        </hudson.model.StringParameterDefinition>\n")
+		}
+	}
+	builder.WriteString("      </parameterDefinitions>\n    </hudson.model.ParametersDefinitionProperty>\n  </properties>")
+	return builder.String()
+}
+
+func boolXMLValue(value string) string {
+	if strings.EqualFold(value, "true") {
+		return "true"
+	}
+	return "false"
+}
+
+func freeStyleConfigXML(description string, params []JobParam) string {
 	return `<?xml version='1.1' encoding='UTF-8'?>
 <project>
   <description>` + escapeXMLText(description) + `</description>
-  <keepDependencies>false</keepDependencies>
-  <properties/>
+  <keepDependencies>false</keepDependencies>` + freestylePropertiesXML(params) + `
   <scm class="hudson.scm.NullSCM"/>
   <canRoam>true</canRoam>
   <disabled>false</disabled>

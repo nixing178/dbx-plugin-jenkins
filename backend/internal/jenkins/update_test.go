@@ -660,3 +660,68 @@ func TestUpdateViewSameNameSkipsRename(t *testing.T) {
 		t.Errorf("config.xml writes = %d, want 1 (no rename)", posts.Load())
 	}
 }
+
+func TestParseJobScript(t *testing.T) {
+	xmlText := `<?xml version='1.1' encoding='UTF-8'?>
+<flow-definition>
+  <description>调度管理后台admin服务</description>
+  <definition class="org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition">
+    <script>pipeline {
+  stages {
+    stage(&apos;部署&apos;) {
+      steps {
+        echo &quot;是否跳过编译过程&quot;
+        sh &quot;echo x &amp;lt;tag&amp;gt;&quot;
+      }
+    }
+  }
+}</script>
+    <sandbox>true</sandbox>
+  </definition>
+</flow-definition>`
+	script, err := ParseJobScript(xmlText)
+	if err != nil {
+		t.Fatalf("ParseJobScript() error = %v", err)
+	}
+	want := `pipeline {
+  stages {
+    stage('部署') {
+      steps {
+        echo "是否跳过编译过程"
+        sh "echo x &lt;tag&gt;"
+      }
+    }
+  }
+}`
+	if script != want {
+		t.Errorf("script = %q, want %q", script, want)
+	}
+	if strings.Contains(script, "&quot;") || strings.Contains(script, "&apos;") {
+		t.Errorf("script still contains entity noise: %q", script)
+	}
+	// &amp;lt; 只应解一层为 &lt;，解两次会变成 <
+	if !strings.Contains(script, "&lt;tag&gt;") {
+		t.Errorf("entity must be unescaped exactly once: %q", script)
+	}
+}
+
+func TestParseJobScriptRejectsNonPipeline(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		xml  string
+	}{
+		{name: "freestyle", xml: `<?xml version='1.1' encoding='UTF-8'?><project><description>plain</description></project>`},
+		{name: "empty script", xml: `<?xml version='1.1' encoding='UTF-8'?><flow-definition><definition class="x"><script></script></definition></flow-definition>`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := ParseJobScript(test.xml)
+			var apiErr *APIError
+			if !errors.As(err, &apiErr) || apiErr.Kind != ErrInvalidConfig {
+				t.Fatalf("error = %v, want invalid_config", err)
+			}
+			if !strings.Contains(err.Error(), "no pipeline script") {
+				t.Errorf("error = %q, want no pipeline script message", err.Error())
+			}
+		})
+	}
+}

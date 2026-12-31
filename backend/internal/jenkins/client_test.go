@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -328,4 +329,49 @@ func serverURL(r *http.Request) string {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host
+}
+
+// TestGetRejectsCrossOriginRedirect 恶意/失陷 Jenkins 不能把 sidecar 的 GET 重定向到任意主机。
+func TestGetRejectsCrossOriginRedirect(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"jobs":[]}`)
+	}))
+	defer target.Close()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/steal", http.StatusFound)
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, server.URL, true)
+	var payload map[string]any
+	err := client.Get(context.Background(), "/api/json", &payload)
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		t.Fatalf("error = %v, want APIError for cross-origin redirect", err)
+	}
+	if !strings.Contains(apiErr.Message, "cross-origin") {
+		t.Errorf("message = %q, want cross-origin redirect refusal", apiErr.Message)
+	}
+}
+
+// TestGetSameOriginRedirectAllowed 同源重定向（如尾斜杠/上下文跳转）必须照常工作。
+func TestGetSameOriginRedirectAllowed(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/json" {
+			http.Redirect(w, r, "/api/real", http.StatusFound)
+			return
+		}
+		fmt.Fprint(w, `{"ok":true}`)
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, server.URL, true)
+	var payload map[string]bool
+	if err := client.Get(context.Background(), "/api/json", &payload); err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if !payload["ok"] {
+		t.Errorf("payload = %v, want ok=true after same-origin redirect", payload)
+	}
 }
